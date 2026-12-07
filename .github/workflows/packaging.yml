@@ -86,8 +86,14 @@ jobs:
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
           "$app/Contents/MacOS/$executable" --version
           codesign --verify --strict "$app"
+          # The cask links the command onto PATH, and removes it again.
+          command="$(brew --prefix)/bin/navifast"
+          test -L "$command"
+          test "$(realpath "$command")" = "$(realpath "$app/Contents/MacOS/$executable")"
+          test "$(navifast --version)" = "$("$app/Contents/MacOS/$executable" --version)"
           brew uninstall --cask navifast/validation/navifast
           test ! -e "$app"
+          test ! -L "$command"
 
   # The AppImage carries no libraries of its own, so the runner supplies
   # ALSA as a desktop would. Runners have no FUSE: it unpacks itself to run.

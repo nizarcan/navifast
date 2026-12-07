@@ -60,7 +60,7 @@ class InstallTest(unittest.TestCase):
         self.project = self.base / "checkout with spaces"
         packaging = self.project / "packaging/macos"
         packaging.mkdir(parents=True)
-        for name in ["install.sh", "bundle.sh", "Info.plist"]:
+        for name in ["install.sh", "install-cli.sh", "bundle.sh", "Info.plist"]:
             shutil.copyfile(ROOT / "packaging/macos" / name, packaging / name)
         (packaging / "icon-1024.png").write_bytes(b"fixture source icon")
         shutil.copyfile(ROOT / "Makefile", self.project / "Makefile")
@@ -232,6 +232,40 @@ class InstallTest(unittest.TestCase):
         self.assertIn("requires macOS", result.stderr)
         self.assertFalse(self.log.exists())
         self.assert_clean()
+
+    def install_cli(self, bindir):
+        return subprocess.run(
+            ["make", "install-cli", f"APPLICATIONS_DIR={self.applications}", f"BINDIR={bindir}"],
+            cwd=self.project, env=self.env, capture_output=True, text=True,
+        )
+
+    def test_install_cli_links_the_installed_app_and_relinks_on_repeat(self):
+        bindir = self.base / "my bin"
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for _ in range(2):
+            result = self.install_cli(bindir)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            link = bindir / "navifast"
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(Path(os.readlink(link)), self.app / "Contents/MacOS/Navifast")
+        self.assertIn("Add", result.stdout, "a directory missing from PATH is pointed out")
+        version = subprocess.run([str(link), "--version"], capture_output=True, text=True)
+        self.assertEqual(version.stdout.strip(), "navifast 1.2.3-rc.4")
+
+    def test_install_cli_needs_the_app_and_never_replaces_a_file(self):
+        bindir = self.base / "bin"
+        result = self.install_cli(bindir)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("make install first", result.stderr)
+        self.assertFalse((bindir / "navifast").exists())
+        self.assertEqual(self.install().returncode, 0)
+        bindir.mkdir()
+        (bindir / "navifast").write_text("someone else's navifast")
+        result = self.install_cli(bindir)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not a link", result.stderr)
+        self.assertEqual((bindir / "navifast").read_text(), "someone else's navifast")
 
 
 if __name__ == "__main__":

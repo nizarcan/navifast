@@ -94,8 +94,11 @@ inspect `native-packages diff TARGET`, run native package validation, and
 publish with `native-packages publish TARGET`. These destinations use ignored
 managed Git clones, recorded in this application's YAML configuration.
 AUR automation needs `PUBLISH_AUR=true`, `AUR_SSH_KEY` and `AUR_KNOWN_HOSTS`;
-Homebrew automation needs `PUBLISH_HOMEBREW=true` and
-`HOMEBREW_TAP_GITHUB_TOKEN`. Enable only configured destinations.
+Homebrew automation needs `PUBLISH_HOMEBREW=true` and either
+`HOMEBREW_TAP_SSH_KEY`, a deploy key with write access to the tap alone, or
+`HOMEBREW_TAP_GITHUB_TOKEN`. This repository uses the deploy key to publish
+`Casks/navifast.rb` to `nizarcan/homebrew-tap` after each stable release.
+Enable only configured destinations.
 
 The macOS target, Windows and Flatpak build steps remain responsible
 for their native artifacts. Additional nFPM formats require suitable platform
@@ -149,6 +152,12 @@ packaging. Replacement uses a staged bundle on the destination filesystem,
 with the previous app restored if the final move fails. Temporary staging files
 are removed afterward. Preferences and caches are unaffected. Quit and reopen
 Navifast to use the new executable; the installer does not stop playback.
+
+`make install-cli` links `~/.local/bin/navifast` to the installed app's
+executable, so the [control commands](docs/_reference/command-line.md) run from a
+terminal. It honors the same `APPLICATIONS_DIR`, takes `BINDIR` for another link
+directory, and replaces only an earlier link, never a file. The Homebrew cask
+creates the equivalent link with its `binary` stanza.
 
 Local bundles use an ad-hoc signature unless a certificate is configured.
 `CODESIGN_IDENTITY` selects an installed signing identity. To remember a local

@@ -76,9 +76,21 @@ navifast now-playing --raw | cut -f2,3
 **macOS and Windows.** The app listens on loopback port 47163 for control
 commands; nothing outside this computer can reach it. Every request and reply
 is a single line that starts with `navifast:`. This is also how a second
-launch brings the first window forward. The macOS command is
-`/Applications/Navifast.app/Contents/MacOS/Navifast`. On Windows, use
-`navifast.exe` from the folder Navifast was installed in.
+launch brings the first window forward. On Windows, use `navifast.exe` from
+the folder Navifast was installed in.
+
+On macOS the command is the app's own executable,
+`/Applications/Navifast.app/Contents/MacOS/Navifast`. The Homebrew cask links
+it as `navifast` on your PATH. With the app from the disk image or
+`make install`, run `make install-cli` from a checkout to link it into
+`~/.local/bin`, or link it yourself:
+
+```sh
+ln -s /Applications/Navifast.app/Contents/MacOS/Navifast ~/.local/bin/navifast
+```
+
+The link follows the app through updates, since they replace the bundle in
+place.
 
 **Linux.** The command reaches the app on the session bus, through the
 `Control` method of `io.github.nizarcan.Navifast.Instance` at

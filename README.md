@@ -179,8 +179,10 @@ This packages the current checkout with its icon and the configured signing
 certificate (or an ad-hoc signature when none is configured),
 then replaces `Navifast.app` only after the build and bundle checks succeed.
 Quit and reopen Navifast to use the new build. To install for your user only,
-run `make install APPLICATIONS_DIR="$HOME/Applications"`. See
-[local Mac installation](PACKAGING.md#local-macos-installation) for details.
+run `make install APPLICATIONS_DIR="$HOME/Applications"`. `make install-cli`
+then links the [`navifast` command](docs/_reference/command-line.md) into
+`~/.local/bin`. See [local Mac installation](PACKAGING.md#local-macos-installation)
+for details.
 
 If the window cannot open, check `navifast.log` in the app's state directory
 for the startup error. See [settings and files](docs/_reference/settings-and-files.md)

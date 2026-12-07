@@ -12,11 +12,15 @@ cask "navifast" do
     strategy :github_latest
   end
 
+  # Info.plist asks for macOS 11, older than any macOS Homebrew supports.
+  depends_on :macos
+
   app "Navifast.app"
+  # The command controls the running app: navifast now-playing, navifast next.
+  binary "#{appdir}/Navifast.app/Contents/MacOS/Navifast", target: "navifast"
 
   zap trash: [
     "~/Library/Application Support/io.github.nizarcan.navifast",
     "~/Library/Caches/io.github.nizarcan.navifast",
   ]
-
 end
