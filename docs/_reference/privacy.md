@@ -82,6 +82,13 @@ An already-open draft stays intact if playback changes or lyric lookup is disabl
 Closing the selection or signing out discards the draft. Exported files and copied
 images remain under your control.
 
+The [command line](/command-line/) reaches the running app only from this
+computer: a loopback port on macOS and Windows, your session D-Bus on Linux.
+Through it, local programs can read the playing song's title, artist, album,
+position, volume, modes and starred state, and send the same controls. On
+macOS and Windows that includes programs of other accounts signed in to the
+same computer. The reply carries no IDs, URLs, credentials or tokens.
+
 It does not contact Spotify, download
 web fonts, fetch external emoji or check for updates.
 

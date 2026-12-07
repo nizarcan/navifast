@@ -88,6 +88,38 @@ fn rapid_double_toggle_serializes_writes_and_rejects_lagging_snapshots() {
     );
 }
 
+/// `navifast like` stars the playing song, and `now-playing` reports it.
+#[test]
+fn a_control_client_stars_the_playing_song_and_reads_it_back() {
+    use crate::single_instance::ControlCommand;
+    use std::sync::{Arc, Mutex};
+    with_app(|app, host| {
+        // #given
+        app.presentation
+            .navidrome_favorites
+            .received(0, Ok(snapshot(false)));
+        app.play_search_songs(vec![song()], 0);
+        app.now_slot = Some(Arc::new(Mutex::new(String::new())));
+        app.commands = Some(Arc::new(Mutex::new(vec![ControlCommand::ToggleSaved])));
+
+        // #when
+        assert!(app.poll_controls(host));
+        app.sync_media();
+
+        // #then
+        let uri = FavoriteKind::Song.uri(&song().id);
+        assert_eq!(
+            app.presentation.navidrome_favorites.contains(&uri),
+            Some(true)
+        );
+        let line = app.now_slot.as_ref().unwrap().lock().unwrap().clone();
+        let fields: Vec<_> = line.split('\t').collect();
+        assert_eq!(fields.len(), 11, "{line}");
+        assert_eq!(fields[1], "The song");
+        assert_eq!(&fields[9..], ["", "true"]);
+    });
+}
+
 #[test]
 fn rejection_rolls_back_only_one_entity_and_retry_uses_the_failed_intention() {
     with_app(|app, ctx| {

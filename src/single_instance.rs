@@ -99,7 +99,7 @@ pub enum Reply {
     Ok,
     /// The `nowplaying` snapshot: [`NOTHING_PLAYING`], or tab-separated
     /// `state, title, artists, album, position_ms, duration_ms, volume,
-    /// shuffle, repeat, art_url, saved, device`.
+    /// shuffle, repeat, art_url, saved`. `art_url` is always empty.
     NowPlaying(String),
 }
 

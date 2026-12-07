@@ -100,19 +100,17 @@ enum Control {
     /// Toggle mute
     Mute,
     /// Toggle shuffle, or set it outright
-    #[command(hide = true)]
     Shuffle { state: Option<OnOff> },
     /// Cycle the repeat mode, or set it outright
-    #[command(hide = true)]
     Repeat { mode: Option<Repeat> },
-    /// Save the playing track to your library, or take it back out
-    #[command(hide = true)]
+    /// Star the playing track on your Navidrome account, or unstar it
     Like,
     /// Print the playing track
     NowPlaying {
         /// Print the fields tab-separated instead: state, title, artists,
         /// album, position_ms, duration_ms, volume, shuffle, repeat,
-        /// art_url, saved, device.
+        /// art_url (always empty), saved. Prints `stopped` when nothing
+        /// is loaded.
         #[arg(long)]
         raw: bool,
     },
@@ -181,12 +179,12 @@ fn run_control(control: Control) -> i32 {
     match single_instance::send(&verb) {
         Ok(single_instance::Reply::Ok) => 0,
         Ok(single_instance::Reply::NowPlaying(snapshot)) => {
-            if raw {
-                println!("{snapshot}");
+            let line = if raw {
+                snapshot
             } else {
-                println!("{}", format_now_playing(&snapshot));
-            }
-            0
+                format_now_playing(&snapshot)
+            };
+            print_line(&line)
         }
         Err(error) => {
             eprintln!("Navifast is not running or does not support remote control: {error}");
@@ -269,8 +267,21 @@ fn format_now_playing(snapshot: &str) -> String {
     }
 }
 
-/// The `devices` snapshot as one line per device, the active one marked.
-/// The id comes first because `navifast transfer` is what it is for.
+/// Writes one line of control output. A reader that has gone away, as with
+/// `| head -c0`, is not an error worth a panic.
+#[cfg(not(target_os = "linux"))]
+fn print_line(line: &str) -> i32 {
+    use std::io::Write;
+    match writeln!(std::io::stdout().lock(), "{line}") {
+        Ok(()) => 0,
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => 0,
+        Err(error) => {
+            eprintln!("cannot write the reply: {error}");
+            1
+        }
+    }
+}
+
 pub(crate) fn run() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     configure_pulseaudio_properties();

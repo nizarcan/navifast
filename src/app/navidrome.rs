@@ -1206,7 +1206,13 @@ impl App {
                 } else {
                     0.0
                 })),
-                _ => None,
+                C::ToggleSaved => {
+                    if let Some(song) = self.transport.song() {
+                        let uri = crate::navidrome::api::FavoriteKind::Song.uri(&song.id);
+                        self.toggle_favorite(&uri);
+                    }
+                    None
+                }
             };
             if let Some(action) = action {
                 self.apply(action);
@@ -1218,9 +1224,17 @@ impl App {
     fn sync_media(&mut self) {
         let song = self.transport.song();
         if let Some(slot) = &self.now_slot {
+            // The art field stays empty: a cover URL would carry the
+            // account's request token, and this snapshot is readable by any
+            // local process.
             let value = if let Some(song) = song {
+                let saved = self
+                    .presentation
+                    .navidrome_favorites
+                    .contains(&crate::navidrome::api::FavoriteKind::Song.uri(&song.id))
+                    .unwrap_or(false);
                 format!(
-                    "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t\tfalse\tThis computer",
+                    "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t\t{saved}",
                     if self.transport.paused {
                         "paused"
                     } else {

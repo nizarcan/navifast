@@ -125,6 +125,9 @@ The current build supports:
   Use **Open downloads offline** on the sign-in screen with the same server and
   username. Completed downloads play and seek locally, including after restart.
 - Basic native media controls.
+- A `navifast` command that controls the running app and prints the playing
+  song: `navifast play-pause`, `navifast like`, `navifast now-playing --raw`.
+  See [command line](docs/_reference/command-line.md).
 
 This is an early playback build. Tray behavior is not available in the current
 Navidrome interface.
