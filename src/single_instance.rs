@@ -84,16 +84,14 @@ pub const NOTHING_PLAYING: &str = "stopped";
 const INSTANCE_PORT: u16 = 47_163;
 
 /// Every request and reply starts with this, so a foreign program that
-/// happens to hold the port is never mistaken for Navifast.
+/// happens to hold the port is never mistaken for Navifast. The D-Bus
+/// `Control` method answers with the same reply lines.
 #[cfg(not(target_os = "linux"))]
 const PREFIX: &str = "navifast:";
-#[cfg(not(target_os = "linux"))]
 const OK_REPLY: &str = "navifast:ok";
-#[cfg(not(target_os = "linux"))]
 const NOW_REPLY: &str = "navifast:now ";
 
 /// What the running instance said back.
-#[cfg(not(target_os = "linux"))]
 pub enum Reply {
     /// The command was accepted.
     Ok,
@@ -109,6 +107,13 @@ pub fn send(verb: &str) -> std::io::Result<Reply> {
     send_to(INSTANCE_PORT, verb)
 }
 
+/// Sends one verb to the running instance and reads its reply.
+#[cfg(target_os = "linux")]
+pub fn send(verb: &str) -> std::io::Result<Reply> {
+    let line: String = call_instance("Control", &(verb,)).map_err(std::io::Error::other)?;
+    decode_reply(&line)
+}
+
 #[cfg(not(target_os = "linux"))]
 fn send_to(port: u16, verb: &str) -> std::io::Result<Reply> {
     use std::io::{Read, Write};
@@ -122,7 +127,10 @@ fn send_to(port: u16, verb: &str) -> std::io::Result<Reply> {
     // unknown verbs, so the read times out.
     let mut reply = String::new();
     stream.read_to_string(&mut reply)?;
-    let line = reply.lines().next().unwrap_or("");
+    decode_reply(reply.lines().next().unwrap_or(""))
+}
+
+fn decode_reply(line: &str) -> std::io::Result<Reply> {
     if line == OK_REPLY {
         Ok(Reply::Ok)
     } else if let Some(snapshot) = line.strip_prefix(NOW_REPLY) {
@@ -130,7 +138,7 @@ fn send_to(port: u16, verb: &str) -> std::io::Result<Reply> {
     } else {
         Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            "the port is held by something other than Navifast",
+            "the reply did not come from Navifast",
         ))
     }
 }
@@ -183,48 +191,59 @@ fn serve(
     use std::io::Write;
     use std::time::Duration;
 
-    let queue = |command| {
-        commands
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .push(command);
-        waker();
-    };
-
     for mut stream in listener.incoming().flatten() {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
         let Some(line) = read_line(&mut stream) else {
             continue;
         };
-        match parse(&line) {
-            Some(Request::Command(command)) => {
-                let _ = stream.write_all(format!("{OK_REPLY}\n").as_bytes());
-                queue(command);
-            }
-            Some(Request::NowPlaying) => {
-                let snapshot = now_playing
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .clone();
-                let _ = stream.write_all(format!("{NOW_REPLY}{snapshot}\n").as_bytes());
-            }
-            // Not our client; say nothing and hang up.
-            None => {}
-        }
+        // Not our client; say nothing and hang up.
+        let Some(request) = parse(&line) else {
+            continue;
+        };
+        let reply = answer(request, commands, now_playing, waker);
+        let _ = stream.write_all(format!("{reply}\n").as_bytes());
     }
 }
 
-/// A parsed request line: a command for the app, or a read the listener
+/// A parsed request: a command for the app, or a read the listener
 /// answers itself.
-#[cfg(not(target_os = "linux"))]
 enum Request {
     Command(ControlCommand),
     NowPlaying,
 }
 
+/// Queues a command for the app, or reads the snapshot, and returns the
+/// reply line for the client.
+fn answer(
+    request: Request,
+    commands: &std::sync::Mutex<Vec<ControlCommand>>,
+    now_playing: &std::sync::Mutex<String>,
+    waker: &rune::Waker,
+) -> String {
+    match request {
+        Request::Command(command) => {
+            commands
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .push(command);
+            waker();
+            OK_REPLY.to_owned()
+        }
+        Request::NowPlaying => {
+            let snapshot = now_playing.lock().unwrap_or_else(|p| p.into_inner());
+            format!("{NOW_REPLY}{snapshot}")
+        }
+    }
+}
+
+/// A request line from the loopback socket, which must carry [`PREFIX`].
 #[cfg(not(target_os = "linux"))]
 fn parse(line: &str) -> Option<Request> {
-    let verb = line.trim_end().strip_prefix(PREFIX)?;
+    parse_verb(line.trim_end().strip_prefix(PREFIX)?)
+}
+
+/// One verb with its argument, as `navifast` sends it on every platform.
+fn parse_verb(verb: &str) -> Option<Request> {
     let (verb, argument) = match verb.split_once(' ') {
         Some((verb, argument)) => (verb, Some(argument.trim())),
         None => (verb, None),
@@ -290,55 +309,69 @@ fn read_line(stream: &mut std::net::TcpStream) -> Option<String> {
     String::from_utf8(line.to_vec()).ok()
 }
 
-/// Commands supported on Linux that are not provided by MPRIS.
+/// The running instance's control interface on the session bus: the
+/// `navifast` command's verbs, beside the MPRIS player.
 #[cfg(target_os = "linux")]
 struct Instance {
     commands: std::sync::Arc<std::sync::Mutex<Vec<ControlCommand>>>,
+    now_playing: std::sync::Arc<std::sync::Mutex<String>>,
     waker: rune::Waker,
+}
+
+#[cfg(target_os = "linux")]
+impl Instance {
+    fn queue(&self, command: ControlCommand) {
+        answer(
+            Request::Command(command),
+            &self.commands,
+            &self.now_playing,
+            &self.waker,
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]
 #[zbus::interface(name = "io.github.nizarcan.Navifast.Instance")]
 impl Instance {
+    /// One verb, as on the loopback socket elsewhere, without its prefix.
+    /// Answers with the same reply line.
+    fn control(&self, verb: String) -> zbus::fdo::Result<String> {
+        let request = parse_verb(&verb)
+            .ok_or_else(|| zbus::fdo::Error::InvalidArgs(format!("unknown control: {verb}")))?;
+        Ok(answer(
+            request,
+            &self.commands,
+            &self.now_playing,
+            &self.waker,
+        ))
+    }
+
+    /// Kept for `navifast like` from Navifast 0.2.2 and earlier.
     fn toggle_saved(&self) {
-        self.commands
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .push(ControlCommand::ToggleSaved);
-        (self.waker)();
+        self.queue(ControlCommand::ToggleSaved);
     }
 
+    /// Kept for `navifast reload-themes` from Navifast 0.2.2 and earlier.
     fn reload_themes(&self) {
-        self.commands
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .push(ControlCommand::ReloadThemes);
-        (self.waker)();
+        self.queue(ControlCommand::ReloadThemes);
     }
 }
 
-/// Reread local themes without starting or raising the app.
+/// Calls the running instance without letting the bus start one.
 #[cfg(target_os = "linux")]
-pub fn reload_themes() -> zbus::Result<()> {
-    call_instance("ReloadThemes")
-}
-
-/// Toggle the playing item's saved state without starting or raising the app.
-#[cfg(target_os = "linux")]
-pub fn toggle_saved() -> zbus::Result<()> {
-    call_instance("ToggleSaved")
-}
-
-#[cfg(target_os = "linux")]
-fn call_instance(method: &str) -> zbus::Result<()> {
+fn call_instance<B, R>(method: &str, body: &B) -> zbus::Result<R>
+where
+    B: serde::Serialize + zbus::zvariant::DynamicType,
+    R: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
+{
     let connection = zbus::blocking::connection::Builder::session()?
         .method_timeout(std::time::Duration::from_secs(2))
         .build()?;
     let proxy =
         zbus::blocking::Proxy::new(&connection, INSTANCE_NAME, INSTANCE_PATH, INSTANCE_NAME)?;
-    let _: Option<()> =
-        proxy.call_with_flags(method, zbus::proxy::MethodFlags::NoAutoStart.into(), &())?;
-    Ok(())
+    proxy
+        .call_with_flags(method, zbus::proxy::MethodFlags::NoAutoStart.into(), body)?
+        .ok_or_else(|| zbus::Error::Failure("the running instance did not reply".to_owned()))
 }
 
 /// Claim the running-instance role, or raise the existing instance.
@@ -372,6 +405,7 @@ pub fn acquire_with_wake(waker: rune::Waker) -> Outcome {
             // this one closely finds it.
             let instance = Instance {
                 commands: std::sync::Arc::clone(&guard.commands),
+                now_playing: std::sync::Arc::clone(&guard.now_playing),
                 waker: waker.clone(),
             };
             if let Err(error) = serve_controls(connection, instance) {
@@ -471,37 +505,70 @@ fn raise_running_instance(connection: &mpris_server::zbus::blocking::Connection)
 mod bus_tests {
     use super::*;
 
-    #[test]
-    fn controls_reach_the_running_instance_queue() {
-        let commands = Default::default();
+    type Commands = std::sync::Arc<std::sync::Mutex<Vec<ControlCommand>>>;
+
+    fn instance(snapshot: &str) -> (Instance, Commands) {
+        let commands: Commands = Default::default();
         let instance = Instance {
             commands: std::sync::Arc::clone(&commands),
+            now_playing: std::sync::Arc::new(std::sync::Mutex::new(snapshot.to_owned())),
             waker: std::sync::Arc::new(|| {}),
         };
+        (instance, commands)
+    }
+
+    #[test]
+    fn controls_reach_the_running_instance_queue() {
+        let (instance, commands) = instance(NOTHING_PLAYING);
         instance.reload_themes();
+        instance.toggle_saved();
         assert_eq!(
             *commands.lock().unwrap(),
-            vec![ControlCommand::ReloadThemes]
+            vec![ControlCommand::ReloadThemes, ControlCommand::ToggleSaved]
         );
     }
 
-    /// A usable session bus carries `ReloadThemes` to the running instance. The
+    /// `Control` takes the socket's verbs and answers with its reply lines.
+    #[test]
+    fn control_verbs_queue_commands_and_read_the_snapshot() {
+        // #given
+        let (instance, commands) = instance("playing\tGo\tThe Band");
+
+        // #when
+        let next = instance.control("next".into()).expect("accepted");
+        let volume = instance.control("volume-by -5".into()).expect("accepted");
+        let snapshot = instance.control("nowplaying".into()).expect("answered");
+        let unknown = instance.control("frobnicate".into());
+        let prefixed = instance.control("navifast:next".into());
+
+        // #then
+        assert!(matches!(decode_reply(&next), Ok(Reply::Ok)));
+        assert!(matches!(decode_reply(&volume), Ok(Reply::Ok)));
+        assert!(matches!(
+            decode_reply(&snapshot),
+            Ok(Reply::NowPlaying(line)) if line == "playing\tGo\tThe Band"
+        ));
+        assert!(matches!(unknown, Err(zbus::fdo::Error::InvalidArgs(_))));
+        assert!(prefixed.is_err());
+        assert_eq!(
+            *commands.lock().unwrap(),
+            vec![ControlCommand::Next, ControlCommand::VolumeBy(-5)]
+        );
+    }
+
+    /// A usable session bus carries controls to the running instance. The
     /// runner's bus is external test infrastructure, so bound the call and
-    /// leave the interface behaviour to the deterministic test above if it
+    /// leave the interface behaviour to the deterministic tests above if it
     /// accepts a connection but does not answer.
     #[test]
-    fn a_reload_reaches_the_running_instance_over_the_bus() {
+    fn controls_reach_the_running_instance_over_the_bus() {
         // #given an instance answering on its own connection, not the
         // shared name, so a Navifast already running is left alone
         let Ok(server) = zbus::blocking::Connection::session() else {
             eprintln!("no session bus here; nothing to test");
             return;
         };
-        let commands: std::sync::Arc<std::sync::Mutex<Vec<ControlCommand>>> = Default::default();
-        let instance = Instance {
-            commands: std::sync::Arc::clone(&commands),
-            waker: std::sync::Arc::new(|| {}),
-        };
+        let (instance, commands) = instance("paused\tGo\tThe Band");
         serve_controls(server.clone(), instance).expect("the interface is served");
         let name = server.unique_name().expect("a unique name").to_string();
         let client = zbus::blocking::connection::Builder::session()
@@ -509,29 +576,43 @@ mod bus_tests {
             .method_timeout(std::time::Duration::from_secs(2))
             .build()
             .expect("a second connection");
+        let call = |method: &str, body: &str| {
+            let interface = Some("io.github.nizarcan.Navifast.Instance");
+            if method == "Control" {
+                client.call_method(Some(name.as_str()), INSTANCE_PATH, interface, method, &body)
+            } else {
+                client.call_method(Some(name.as_str()), INSTANCE_PATH, interface, method, &())
+            }
+        };
 
         // #when
-        let opened = client.call_method(
-            Some(name.as_str()),
-            INSTANCE_PATH,
-            Some("io.github.nizarcan.Navifast.Instance"),
-            "ReloadThemes",
-            &(),
-        );
+        let reloaded = call("ReloadThemes", "");
         if matches!(
-            &opened,
+            &reloaded,
             Err(zbus::Error::InputOutput(error))
                 if error.kind() == std::io::ErrorKind::TimedOut
         ) {
             eprintln!("the session bus did not answer in time; nothing to test");
             return;
         };
+        let paused = call("Control", "pause").expect("a reply");
+        let snapshot = call("Control", "nowplaying").expect("a reply");
+        let refused = call("Control", "frobnicate");
 
         // #then
-        assert!(opened.is_ok(), "{opened:?}");
+        assert!(reloaded.is_ok(), "{reloaded:?}");
+        let reply = |message: zbus::message::Message| -> String {
+            message.body().deserialize().expect("a string reply")
+        };
+        assert!(matches!(decode_reply(&reply(paused)), Ok(Reply::Ok)));
+        assert!(matches!(
+            decode_reply(&reply(snapshot)),
+            Ok(Reply::NowPlaying(line)) if line == "paused\tGo\tThe Band"
+        ));
+        assert!(refused.is_err());
         assert_eq!(
             *commands.lock().expect("the queue"),
-            vec![ControlCommand::ReloadThemes]
+            vec![ControlCommand::ReloadThemes, ControlCommand::Pause]
         );
     }
 }

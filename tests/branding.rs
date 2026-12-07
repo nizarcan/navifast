@@ -125,13 +125,15 @@ fn both_commands_forward_controls_to_the_existing_instance_on_a_private_bus() {
         let result = Command::new(binary).arg("reload-themes").output().unwrap();
         assert_eq!(result.status.code(), Some(1));
         assert!(String::from_utf8_lossy(&result.stderr).contains("not running"));
-        let result = Command::new(binary).arg("like").output().unwrap();
-        assert_eq!(result.status.code(), Some(1));
-        assert!(
-            String::from_utf8_lossy(&result.stderr).contains("not running"),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
+        for control in ["like", "now-playing"] {
+            let result = Command::new(binary).arg(control).output().unwrap();
+            assert_eq!(result.status.code(), Some(1));
+            assert!(
+                String::from_utf8_lossy(&result.stderr).contains("not running"),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
     }
     let Outcome::Only(guard) =
         navifast::single_instance::acquire_with_wake(std::sync::Arc::new(|| {}))
@@ -161,6 +163,37 @@ fn both_commands_forward_controls_to_the_existing_instance_on_a_private_bus() {
             std::mem::take(&mut *commands.lock().unwrap()),
             vec![ControlCommand::ToggleSaved],
             "like only toggles the saved state, never Show"
+        );
+        let result = Command::new(binary)
+            .args(["volume-down", "5"])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            std::mem::take(&mut *commands.lock().unwrap()),
+            vec![ControlCommand::VolumeBy(-5)]
+        );
+        *guard.now_playing_slot().lock().unwrap() = "playing\tGo\tThe Band".to_owned();
+        let result = Command::new(binary)
+            .args(["now-playing", "--raw"])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&result.stdout),
+            "playing\tGo\tThe Band\n"
+        );
+        assert!(
+            commands.lock().unwrap().is_empty(),
+            "reading queues nothing"
         );
     }
 }

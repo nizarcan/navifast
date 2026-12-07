@@ -137,9 +137,8 @@ enum Repeat {
     Track,
 }
 
-/// Sends one control verb to the running instance. Speaks over the
-/// single-instance loopback socket, which Linux does not have.
-#[cfg(not(target_os = "linux"))]
+/// Sends one control verb to the running instance: over the single-instance
+/// loopback socket on macOS and Windows, and its session D-Bus name on Linux.
 fn run_control(control: Control) -> i32 {
     let raw = matches!(control, Control::NowPlaying { raw: true });
     let verb = match control {
@@ -194,28 +193,6 @@ fn run_control(control: Control) -> i32 {
 }
 
 #[cfg(target_os = "linux")]
-fn run_control(control: Control) -> i32 {
-    let result = match control {
-        Control::Like => single_instance::toggle_saved(),
-        Control::ReloadThemes => single_instance::reload_themes(),
-        _ => {
-            eprintln!(
-                "On Linux the running instance speaks MPRIS instead; use e.g. \
-                 `playerctl --player=navifast play-pause`."
-            );
-            return 2;
-        }
-    };
-    match result {
-        Ok(()) => 0,
-        Err(error) => {
-            eprintln!("Navifast is not running or does not support remote control: {error}");
-            1
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
 const PULSEAUDIO_PROPERTIES: [(&str, &str); 2] = [
     ("PULSE_PROP_application.name", "Navifast"),
     ("PULSE_PROP_stream.description", "Navidrome playback"),
@@ -244,7 +221,6 @@ fn configure_pulseaudio_properties() {
 }
 
 /// The `nowplaying` snapshot as one human-readable line.
-#[cfg(not(target_os = "linux"))]
 fn format_now_playing(snapshot: &str) -> String {
     let mut fields = snapshot.split('\t');
     let state = fields.next().unwrap_or_default();
@@ -269,7 +245,6 @@ fn format_now_playing(snapshot: &str) -> String {
 
 /// Writes one line of control output. A reader that has gone away, as with
 /// `| head -c0`, is not an error worth a panic.
-#[cfg(not(target_os = "linux"))]
 fn print_line(line: &str) -> i32 {
     use std::io::Write;
     match writeln!(std::io::stdout().lock(), "{line}") {

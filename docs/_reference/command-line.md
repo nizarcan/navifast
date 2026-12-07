@@ -80,7 +80,10 @@ launch brings the first window forward. The macOS command is
 `/Applications/Navifast.app/Contents/MacOS/Navifast`. On Windows, use
 `navifast.exe` from the folder Navifast was installed in.
 
-**Linux.** `like` works through Navifast's session D-Bus interface. The other
-commands print a pointer to MPRIS instead; Navifast is the MPRIS player
-`navifast`, so use `playerctl --player=navifast play-pause` and
-`playerctl --player=navifast metadata`.
+**Linux.** The command reaches the app on the session bus, through the
+`Control` method of `io.github.nizarcan.Navifast.Instance` at
+`/io/github/nizarcan/Navifast/Instance`. It takes the same verb a socket
+request carries, without the `navifast:` prefix, and returns the same reply
+line. The app is also the MPRIS player `navifast`, so desktop media keys and
+`playerctl --player=navifast` work alongside it. In the Flatpak, run
+`flatpak run io.github.nizarcan.Navifast now-playing`.
