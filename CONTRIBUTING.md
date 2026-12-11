@@ -142,8 +142,7 @@ RUSTDOCFLAGS='-D warnings' cargo doc --locked --all-features --no-deps
 (cd docs && bundle exec jekyll build)
 ```
 
-Linux needs the development packages listed in the README; `nix develop`
-provides the complete development environment. The command compatibility test
+Linux needs the development packages listed in the README. The command compatibility test
 also needs `dbus-run-session`, to use a private bus instead of the desktop's.
 CI repeats the test suite on Linux,
 macOS, and Windows. Passing CI is required, but does not replace review
@@ -193,12 +192,8 @@ in GitHub Pages. When changing domains, configure DNS and GitHub Pages before
 redeploying; the previous hostname keeps working until that switch. Renamed
 guides use `jekyll-redirect-from` to preserve their old URLs.
 
-When changing `Cargo.lock` or `flake.nix`, also verify `nix build .#default`
-on a Nix host or wait for the Nix CI job. A package-version-only lockfile
-change can change the vendor hash. The Nix job runs when the package's inputs
-change (the manifests, toolchain pin, flake and installed packaging files),
-weekly, and on demand from the Actions tab; the test jobs cover other changes. Releases must wait for all required CI
-jobs on the version commit before the tag is pushed.
+Releases must wait for all required CI jobs on the version commit before the
+tag is pushed.
 
 By contributing, you agree that your contribution is licensed under the
 project's MIT License.

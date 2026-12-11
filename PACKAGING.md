@@ -22,9 +22,8 @@ binary and older payload fixtures remain migration references. `packaging/releas
 history remains in the credited Spotifast repository and Git history.
 
 `python3 packaging/test-launchers.py` exercises AUR and Flatpak installation
-commands using isolated payload fixtures and Ruby to read YAML. Nix installs
-the Linux desktop assets or the signed macOS bundle, without the compatibility
-command. Flatpak uses its full application ID. Linux recipes also include the
+commands using isolated payload fixtures and Ruby to read YAML. Flatpak uses
+its full application ID. Linux recipes also include the
 optional Omarchy hook, whose active-app integration is deferred to a later stage.
 
 ```sh

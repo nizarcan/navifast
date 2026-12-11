@@ -8,7 +8,7 @@ to this project. Keep the original MIT notices and README attribution.
 
 1. In GitHub Actions, enable workflows for `nizarcan/navifast` if necessary.
    Confirm that a push to `main` actually starts CI. All CI jobs, including
-   Linux, Windows, macOS, and Nix, must pass for the exact release commit.
+   Linux, Windows and macOS, must pass for the exact release commit.
 2. Create the `release-signing` environment in Settings → Environments. Limit
    deployment tags to `v*`, and require maintainer approval when available.
 3. Upload the project's Ed25519 private PEM key as the environment secret
@@ -73,8 +73,7 @@ screenshots and unit tests do not replace playback against a real server.
 ## Publish after verification
 
 1. Update `Cargo.toml`, the matching Flatpak release entry, and `Cargo.lock`.
-   Refresh the vendor hash in `flake.nix` and verify it in Nix CI. Write notes
-   and capture a screenshot under `packaging/release-notes/vVERSION/`.
+   Write notes and capture a screenshot under `packaging/release-notes/vVERSION/`.
 2. Run the checks in CONTRIBUTING.md and `python3 packaging/check-release.py`.
    Commit and push the preparation to `main`. Wait for every CI job to pass.
    A release tag must point at that exact successful commit.
