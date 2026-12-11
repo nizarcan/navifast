@@ -174,8 +174,13 @@ impl Drop for Handle {
         let mut state = self.cache.0.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(entry) = state.entries.get_mut(&self.id) {
             entry.pins = entry.pins.saturating_sub(1);
-            if entry.record.blocks.is_empty() {
+            // Another lease on the same entry may still store its first block.
+            if entry.pins == 0 && entry.record.blocks.is_empty() {
                 entry.retiring = true;
+                let key = entry.record.key.clone();
+                if state.current.get(&key) == Some(&self.id) {
+                    state.current.remove(&key);
+                }
             }
             state.checkpoint(self.id);
         }

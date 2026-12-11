@@ -182,6 +182,27 @@ fn clear_and_disabling_retire_active_files_without_breaking_reads_or_reusing_old
     assert_eq!(f.cache.0.lock().unwrap().bytes, 0);
 }
 #[test]
+fn releasing_one_empty_lease_keeps_caching_for_the_other() {
+    let f = Fixture::new();
+    let first = f.open("a");
+    let second = f.open("a");
+    drop(first);
+    second.store(0, b"abc", Some(3));
+    assert_eq!(second.read(0, 3).unwrap(), b"abc");
+    let later = f.open("a");
+    assert_eq!(later.complete_length(), Some(3));
+    drop((second, later));
+    let empty = f.open("b");
+    drop(empty);
+    let state = f.cache.0.lock().unwrap();
+    assert!(!state.current.contains_key(&"b".repeat(64)));
+    assert_eq!(
+        state.entries.len(),
+        1,
+        "the unused empty entry is reclaimed"
+    );
+}
+#[test]
 fn lru_eviction_respects_active_leases_and_lowering_limits_reclaims_after_release() {
     let f = Fixture::new();
     let bytes = vec![1; BLOCK];
