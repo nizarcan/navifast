@@ -32,6 +32,15 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.2.3" date="2026-12-12" type="stable">
+      <description>
+        <p>Browse every artist in your library from Discover, see each artist's
+        releases from newest to oldest, and run every navifast control command
+        on Linux.</p>
+        <p>The player bar visualizer is chosen only in Settings, and queue,
+        download, cache, scrobbling and narrow-window issues are fixed.</p>
+      </description>
+    </release>
     <release version="0.2.2" date="2026-11-25" type="stable">
       <description>
         <p>Choose compact, comfortable or artwork rows for track lists, and
