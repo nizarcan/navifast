@@ -107,7 +107,9 @@ playback has reached the end and a refill is pending, adding a song starts that
 manual occurrence immediately, preserving the pause intention.
 
 Clear, disabling Autoplay, starting a new collection, enabling Repeat or switching
-accounts cancels the request and discards its suggestion. Removing a suggestion
+accounts cancels the request and discards its suggestion. A suggestion that is
+already playing keeps playing; with Repeat All on, Previous treats it as an
+explicit song, so the repeated cycle stays last. Removing a suggestion
 also suppresses another refill for that occurrence. No late response can restore
 it. A seek while waiting resumes the selected position; the suggestion stays
 upcoming instead of skipping the resumed song. A waiting read can be cleared

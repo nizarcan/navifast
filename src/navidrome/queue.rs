@@ -40,6 +40,12 @@ impl Entry {
     pub fn pending(&self) -> bool {
         matches!(self.source, Source::Album { .. })
     }
+
+    fn make_explicit(&mut self) {
+        if let Source::Automatic(song) = &self.source {
+            self.source = Source::Manual(song.clone());
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -284,14 +290,22 @@ impl Queue {
             let index = self.context_index()?.checked_sub(1)?;
             Some(self.entry(Source::Context(index)))
         });
-        let Some(previous) = previous else {
+        let Some(mut previous) = previous else {
             return false;
         };
-        if let Some(current) = self.current.replace(previous) {
-            if current.automatic() {
+        if self.repeat.enabled {
+            // Repeat All has no autoplay section, so a suggestion it returns
+            // to is an explicit song, as enabling Repeat makes a playing one.
+            previous.make_explicit();
+        }
+        if let Some(mut current) = self.current.replace(previous) {
+            if current.automatic() && !self.repeat.enabled {
                 let at = self.upcoming.len() - self.automatic_len();
                 self.upcoming.insert(at, current);
             } else {
+                // The future repeat cycle stays the tail: a suggestion that
+                // was playing returns as the next explicit song.
+                current.make_explicit();
                 let next = current.manual();
                 self.insert([current], next);
             }
@@ -400,6 +414,40 @@ mod tests {
         q.add_automatic(songs(&["random"]).remove(0));
         q.start(songs(&["new collection"]), 0);
         assert!(q.upcoming.is_empty());
+    }
+
+    #[test]
+    fn previous_from_a_playing_suggestion_keeps_the_repeat_cycle_last() {
+        let mut q = Queue::default();
+        q.start(songs(&["a", "b"]), 1);
+        assert!(q.add_automatic(songs(&["random"]).remove(0)));
+        assert_eq!(q.advance(), Advance::Ready);
+        q.set_repeat_all(true);
+        assert_eq!(ids(&q), ["a", "b"]);
+        assert!(q.previous());
+        assert_eq!(q.context_index(), Some(1));
+        assert_eq!(ids(&q), ["random", "a", "b"]);
+        assert_eq!(q.automatic_len(), 0);
+        assert!(q.snapshot().valid());
+        q.set_shuffle(true);
+        q.set_shuffle(false);
+        assert_eq!(ids(&q), ["random", "a", "b"]);
+        q.set_repeat_all(false);
+        assert_eq!(ids(&q), ["random"], "only the unstarted cycle is discarded");
+
+        // Without a collection, a suggestion returned from history must not
+        // enter the standalone loop as a suggestion either.
+        let mut q = Queue::default();
+        assert!(q.add_automatic(songs(&["random"]).remove(0)));
+        assert_eq!(q.advance(), Advance::Ready);
+        q.add(songs(&["manual"]), false);
+        assert_eq!(q.advance(), Advance::Ready);
+        q.set_repeat_all(true);
+        assert!(q.previous());
+        assert!(!q.current().unwrap().automatic());
+        q.clear_manual();
+        assert_eq!(ids(&q), ["random"]);
+        assert!(q.snapshot().valid());
     }
 
     #[test]
