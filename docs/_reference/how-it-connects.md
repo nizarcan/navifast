@@ -446,6 +446,7 @@ advertised ready. The worker flushes the file and atomically publishes it only
 after validation. Restart requires the completion record and a matching file size;
 interrupted work restarts from zero. Cancel stops unfinished work, Retry preserves
 completed files, and Remove deletes only files with no remaining selection owner.
+Downloading a cancelled song again, alone or in another collection, queues it.
 Unowned managed files from interrupted removals are collected after a valid list
 is loaded. Damaged or incompatible lists preserve their audio for recovery.
 

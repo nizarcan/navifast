@@ -246,12 +246,14 @@ impl Worker {
         let mut removed = Vec::new();
         let mut retried = Vec::new();
         match action {
-            Action::Keep { selection, songs } => {
-                if let Err(error) = self.library.keep(selection, songs) {
+            Action::Keep { selection, songs } => match self.library.keep(selection, songs) {
+                // Their saved cancellation must not return after a restart.
+                Ok(requeued) => retried = requeued,
+                Err(error) => {
                     self.emit(Update::Error(error));
                     return;
                 }
-            }
+            },
             Action::Pause(key) => self.library.pause(&key),
             Action::PauseSong(id) => {
                 if let Some(track) = self.library.tracks.get_mut(&id)
@@ -395,10 +397,23 @@ impl Worker {
                     Err(error) => Err(error),
                     _ => Err("Could not read this collection.".into()),
                 };
-                if let Err(error) = result {
+                let requeued = result.unwrap_or_else(|error| {
                     self.library.selections.get_mut(&key).unwrap().error = Some(error);
+                    Vec::new()
+                });
+                if self.save().await && !requeued.is_empty() {
+                    let root = self.root.clone();
+                    if let Err(error) = disk(move || {
+                        for id in requeued {
+                            storage::clear_record(&root, &id)?;
+                        }
+                        Ok(())
+                    })
+                    .await
+                    {
+                        self.emit(Update::Error(error));
+                    }
                 }
-                self.save().await;
                 self.snapshot();
             }
             JobKind::Song(id) => {

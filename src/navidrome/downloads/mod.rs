@@ -124,10 +124,15 @@ impl Library {
                     && s.songs.iter().all(|id| self.tracks.contains_key(id))
             })
     }
-    pub fn keep(&mut self, selection: Selection, songs: Option<Vec<Song>>) -> Result<(), String> {
+    /// Returns the cancelled songs a new download queued again.
+    pub fn keep(
+        &mut self,
+        selection: Selection,
+        songs: Option<Vec<Song>>,
+    ) -> Result<Vec<String>, String> {
         let key = selection.key();
         if self.selections.contains_key(&key) {
-            return Ok(());
+            return Ok(Vec::new());
         }
         if self.selections.len() >= MAX_SELECTIONS {
             return Err("Keep fewer than 1,000 downloaded selections.".into());
@@ -137,18 +142,21 @@ impl Library {
         }
         self.selections.insert(key.clone(), selection);
         if let Some(songs) = songs {
-            if let Err(error) = self.resolve(&key, songs) {
+            self.resolve(&key, songs).inspect_err(|_| {
                 self.selections.remove(&key);
-                return Err(error);
+            })
+        } else {
+            if let Some(selection) = self.selections.get_mut(&key) {
+                selection.pending = true;
             }
-        } else if let Some(selection) = self.selections.get_mut(&key) {
-            selection.pending = true;
+            Ok(Vec::new())
         }
-        Ok(())
     }
-    pub fn resolve(&mut self, key: &str, songs: Vec<Song>) -> Result<(), String> {
+    /// A new download is the latest intent for its songs, so it queues any
+    /// that an earlier pause cancelled. Returns those songs.
+    pub fn resolve(&mut self, key: &str, songs: Vec<Song>) -> Result<Vec<String>, String> {
         if !self.selections.contains_key(key) {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let added: BTreeSet<_> = songs
             .iter()
@@ -165,14 +173,20 @@ impl Library {
         selection.songs = songs.iter().map(|s| s.id.clone()).collect();
         selection.pending = false;
         selection.error = None;
+        let active = !selection.paused;
+        let mut requeued = Vec::new();
         for song in songs {
-            self.tracks.entry(song.id.clone()).or_insert(Track {
+            let track = self.tracks.entry(song.id.clone()).or_insert(Track {
                 song,
                 status: Status::Queued,
             });
+            if active && track.status == Status::Cancelled {
+                track.status = Status::Queued;
+                requeued.push(track.song.id.clone());
+            }
         }
         self.reindex();
-        Ok(())
+        Ok(requeued)
     }
     pub(crate) fn reindex(&mut self) {
         self.active = self
@@ -343,6 +357,27 @@ mod tests {
         assert!(l.wanted("a"));
         assert!(l.tracks["b"].status.ready());
         assert_eq!(l.tracks["c"].status, Status::Cancelled);
+    }
+    #[test]
+    fn downloading_a_cancelled_song_again_queues_it() {
+        let mut l = Library::new("scope".into());
+        l.keep(selection("one"), Some(vec![song("a"), song("b")]))
+            .unwrap();
+        l.pause(&Kind::Playlist.key("one"));
+        assert_eq!(l.tracks["a"].status, Status::Cancelled);
+        let requeued = l
+            .keep(selection("two"), Some(vec![song("a"), song("a")]))
+            .unwrap();
+        assert_eq!(requeued, ["a"]);
+        assert_eq!(l.tracks["a"].status, Status::Queued);
+        assert_eq!(l.next_song().unwrap().song.id, "a");
+        assert_eq!(l.tracks["b"].status, Status::Cancelled, "b stays paused");
+        // A collection read later, after its selection was paused, waits for Retry.
+        l.keep(selection("three"), None).unwrap();
+        let three = Kind::Playlist.key("three");
+        l.pause(&three);
+        assert!(l.resolve(&three, vec![song("b")]).unwrap().is_empty());
+        assert_eq!(l.tracks["b"].status, Status::Cancelled);
     }
     #[test]
     fn malformed_accounts_and_unknown_versions_never_load_as_a_different_library() {
