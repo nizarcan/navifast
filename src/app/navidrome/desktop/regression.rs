@@ -2613,3 +2613,52 @@ fn tracklist_style_chips_switch_the_setting() {
         assert_eq!(rt.state.app.presentation.settings.tracklist_style, style);
     }
 }
+
+#[test]
+fn player_bar_star_stays_beside_a_long_credit_at_narrow_widths() {
+    for theme in ["", "light"] {
+        for width in [700., 760., 1280.] {
+            let mut rt = runtime("playlist:list0", theme);
+            rt.set_viewport((width, 800.), 2.);
+            rt.update(|s, _| {
+                if let Some(Collection::Playlist { songs, .. }) =
+                    s.app.presentation.navidrome_search.collection.get_mut()
+                {
+                    *songs = vec![Song {
+                        id: "long".into(),
+                        title: "A Considerably Longer Song Title Than Usual".into(),
+                        artist: "Annenmaykantereit, Giant Rooks, and Friends".into(),
+                        duration: 60.,
+                        ..Default::default()
+                    }];
+                }
+                s.sync_tracks();
+            });
+            rt.frame(0.);
+            rt.settle_all();
+            assert!(rt.accessibility_action("playlist-play", rune::accesskit::Action::Click, None));
+            rt.frame(0.);
+            settle(&mut rt);
+            assert_eq!(rt.state.app.transport.song().unwrap().id, "long");
+            let elements = rt.elements();
+            let rect = |key| {
+                elements
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(key))
+                    .unwrap_or_else(|| panic!("missing {key}"))
+                    .rect
+            };
+            let [meta_x, _, meta_width, _] = rect("playing-track");
+            let [star_x, _, star_width, _] = rect("player-star");
+            let [shuffle_x, ..] = rect("player-shuffle");
+            assert!(
+                star_x + star_width <= meta_x + meta_width + 0.5,
+                "star leaves the now playing area at {width} {theme:?}"
+            );
+            assert!(
+                star_x + star_width <= shuffle_x,
+                "star overlaps shuffle at {width} {theme:?}"
+            );
+        }
+    }
+}

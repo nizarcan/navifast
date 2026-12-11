@@ -224,17 +224,15 @@ pub(super) fn player(v: &Paint<'_>) -> El {
                 });
             })
             .child(artwork(v, 56., false))
-            .child(col().min_w(0.).gap(2.).child(title).child(library::credit(
+            .child(col().shrink().gap(2.).child(title).child(library::credit(
                 v,
                 &t.artist,
                 t.credits.artist_id.as_deref(),
             )))
-            .child(library::star(
-                v,
-                crate::navidrome::api::FavoriteKind::Song,
-                &t.id,
-                18.,
-            ));
+            .child(
+                library::star(v, crate::navidrome::api::FavoriteKind::Song, &t.id, 18.)
+                    .key("player-star"),
+            );
     } else {
         meta = meta.child(v.cover(None, CoverSize::Sleeve, 56., 6.)).child(
             col()
