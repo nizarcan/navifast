@@ -16,6 +16,15 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # CI runs no debugger. Line tables keep file and line numbers in test
+  # backtraces at a fraction of full debug info, so every job's cache entry
+  # fits in the repository's ten gigabytes of Actions cache at once. Over that
+  # limit, each save evicted the entry another job's next build needed.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # Shared incremental state saves a second entry per job, only to speed up
+  # the one crate that every push changes anyway. The cached dependencies are
+  # what the cache is for; keep it to them.
+  MBX_SHARED_INCREMENTAL: "0"
 
 jobs:
   quality:
@@ -24,9 +33,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      # Install exactly the toolchain and components rust-toolchain.toml pins.
+      # Installing `stable` first only downloaded a second toolchain.
+      - name: Rust toolchain
+        run: rustup toolchain install
       - name: GUI build dependencies
         run: |
           # The Azure mirror can stall for minutes per package. Keep Ubuntu's
@@ -45,7 +55,7 @@ jobs:
       # the next build wanted.
       - uses: jdx/mr-boxington-action@v1
         with:
-          cache-generation: quality-v1
+          cache-generation: quality-v2
       - name: Formatting
         run: cargo fmt --all --check
       - name: Flatpak release metadata regression tests
@@ -79,7 +89,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust toolchain
+        run: rustup toolchain install
       - name: GUI build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -94,7 +105,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
       - uses: jdx/mr-boxington-action@v1
         with:
-          cache-generation: test-v1
+          cache-generation: test-v2
       # Native previews exercise the shipping Rune views without a display.
       - name: Tests (default features)
         run: mbx test --locked --all-targets
