@@ -11,9 +11,9 @@ The app and Linux packages use the original vinyl mark in
 ICO. The macOS bundle converts the PNG to ICNS. The monochrome menu-bar version
 is `assets/navifast-tray.svg`.
 
-Navifast is currently a source-built client. No Navifast release, public AUR
-package, Homebrew cask or Flathub listing has been published. The recipes use
-Navifast names and the application ID `io.github.nizarcan.Navifast`.
+Navifast publishes GitHub release downloads and a Homebrew cask. There is no
+AUR package or Flathub listing. The recipes use Navifast names and the
+application ID `io.github.nizarcan.Navifast`.
 
 Install Navifast alongside the upstream app. Current packages install only
 `navifast`, its launcher and its icon, and do not replace the upstream package,
@@ -21,7 +21,7 @@ claim its command name or migrate its Spotify profile. The Cargo compatibility
 binary and older payload fixtures remain migration references. `packaging/release-notes/` contains only Navifast releases. Upstream release
 history remains in the credited Spotifast repository and Git history.
 
-`python3 packaging/test-launchers.py` exercises AUR and Flatpak installation
+`python3 packaging/test-launchers.py` exercises Flatpak installation
 commands using isolated payload fixtures and Ruby to read YAML. Flatpak uses
 its full application ID. Linux recipes also include the
 optional Omarchy hook, whose active-app integration is deferred to a later stage.
@@ -35,8 +35,7 @@ native-packages build --release v1.2.3 --target linux-amd64 --target linux-arm64
 
 Replace `v1.2.3` with an existing stable application release. Local use also
 requires nFPM 2.47.0, `bsdtar`, `readelf` and, for the AppImage,
-`mksquashfs` (squashfs-tools); AUR generation needs `makepkg`
-or Docker. CI installs its tooling. To package local release archives, put
+`mksquashfs` (squashfs-tools). CI installs its tooling. To package local release archives, put
 the selected target inputs and recipe assets under `dist/`, then run
 `native-packages build --version 1.2.3 --target linux-amd64 --target linux-arm64`.
 Outputs go to `dist/packages/1.2.3`; use `--output` for a fresh destination when rebuilding.
@@ -87,12 +86,11 @@ native-packages repositories
 native-packages status --offline
 ```
 
-For applications with configured AUR or Homebrew destinations, stage the
+For the configured Homebrew destination, stage the
 recipes with `native-packages stage TARGET dist/packages/1.2.3/recipes`,
 inspect `native-packages diff TARGET`, run native package validation, and
 publish with `native-packages publish TARGET`. These destinations use ignored
 managed Git clones, recorded in this application's YAML configuration.
-AUR automation needs `PUBLISH_AUR=true`, `AUR_SSH_KEY` and `AUR_KNOWN_HOSTS`;
 Homebrew automation needs `PUBLISH_HOMEBREW=true` and either
 `HOMEBREW_TAP_SSH_KEY`, a deploy key with write access to the tap alone, or
 `HOMEBREW_TAP_GITHUB_TOKEN`. This repository uses the deploy key to publish
@@ -112,11 +110,6 @@ and uses that tag's version and description with the current Flatpak app ID,
 It uploads a workflow artifact only. After checking the bundle, attach it to the
 existing release and add its hash to `checksums.txt`, preserving every existing
 asset and checksum. Release tags stay immutable.
-
-Check AUR source-directory compatibility against a downloaded source archive
-with `bash packaging/test-arch-source.sh SOURCE_ARCHIVE VERSION`. It runs the
-recipe's prepare/build/check directory handling with Cargo calls stubbed out;
-it does not replace compilation or native package installation checks.
 
 To upgrade the tool, change `tool.version` in `native-packages.yaml`, the matching
 immutable workflow reference, and any release-job gem installation pin together.
@@ -216,7 +209,7 @@ credential isolation and cleanup without accessing a real Keychain.
 The macOS release job builds the app first, then selects
 `macos-universal` from `native-packages.yaml` and uses `packaging/macos/dmg.rb`
 to package it. Native Mac builds pass `--defer-recipes`, so they do not require
-Linux inputs, AUR tooling or the not-yet-published DMG for Homebrew. The Linux
+Linux inputs or the not-yet-published DMG for Homebrew. The Linux
 packaging job selects `linux-amd64,linux-arm64` from the same configuration
 after the release assets exist and generates downstream recipes then.
 The shared gem signs its owned input copy, notarizes the DMG, staples and validates

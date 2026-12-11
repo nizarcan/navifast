@@ -16,7 +16,7 @@ body:
     id: version
     attributes:
       label: Navifast version and how you installed it
-      placeholder: "0.1.0-rc.1 from the AUR / the DMG / the Windows installer / Homebrew / the Flatpak bundle"
+      placeholder: "0.1.0-rc.1 from the DMG / the Windows installer / Homebrew / the Flatpak bundle"
     validations:
       required: true
   - type: dropdown

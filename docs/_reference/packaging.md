@@ -4,14 +4,14 @@ description: Shared packaging automation and application-specific release defini
 nav_order: 20
 ---
 
-Navifast keeps release asset definitions, nFPM configuration and native AUR and
-Homebrew templates in `native-packages.yaml` and `packaging/`. Common automation comes from the pinned
+Navifast keeps release asset definitions, nFPM configuration and the Homebrew
+template in `native-packages.yaml` and `packaging/`. Common automation comes from the pinned
 [native-packages](https://github.com/crmne/native-packages) gem, installed with `gem install native-packages --version 0.8.1`.
 
 Stable releases build the existing Linux, macOS and Windows artifacts first.
 The shared packaging workflow then verifies their published checksums and attaches
-Linux DEB/RPM packages and a recipe archive. AUR and Homebrew publication require
-their configured repository variables and secrets. PRs build packages from a
+Linux DEB/RPM packages and a recipe archive. Homebrew publication requires its
+configured repository variable and secret. PRs build packages from a
 pinned published release without publishing them. Installation checks cover
 Ubuntu 24.04, Debian 13, Fedora 41 and current Fedora on amd64 and arm64, including
 the GUI libraries loaded at runtime. They do not exercise desktop rendering or
@@ -32,7 +32,7 @@ for the boundaries.
 Linux and macOS share `native-packages.yaml`. The Linux workflow selects its two
 architecture targets after release assets exist. The native Mac job selects
 `macos-universal` with `--defer-recipes`, so it can package the app before the
-Homebrew download exists, without requiring Linux inputs or AUR tooling.
+Homebrew download exists, without requiring Linux inputs.
 Complete Apple CI secrets
 enable shared signing, notarization and ticket validation automatically before
 checksums are written. Earlier downloads retain their original signing status.

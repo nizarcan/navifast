@@ -40,9 +40,8 @@ gh secret set NAVIFAST_UPDATE_SIGNING_KEY \
 ```
 
 GitHub Pages is optional for publishing binaries. To deploy the documentation,
-set Settings → Pages → Source to GitHub Actions. Keep the website's version
-selector on Development until the first stable release exists. A prerelease
-does not update Homebrew or AUR; do not enable those publishers yet.
+set Settings → Pages → Source to GitHub Actions. Releases leave the website's
+version selector on Development for now. A prerelease does not update Homebrew.
 
 ## Build and test the Mac candidate locally
 
@@ -96,6 +95,5 @@ screenshots and unit tests do not replace playback against a real server.
    the documented Mac signing status and run the downloaded packages on their
    native systems. For a notarized release, also verify Apple's notarization.
 
-Stop here for a prerelease. A later stable release also needs the website,
-Homebrew, AUR, and native package validation described in AGENTS.md and
-PACKAGING.md. Do not publish generated placeholder release notes.
+Stop here for a prerelease. A stable release also needs Homebrew and native
+package validation described in AGENTS.md and PACKAGING.md. Do not publish generated placeholder release notes.

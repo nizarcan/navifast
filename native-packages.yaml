@@ -148,47 +148,8 @@ assets:
     file: navifast-v@VERSION@-macos-universal.dmg
     local: dist/navifast-v@VERSION@-macos-universal.dmg
 templates:
-  arch/navifast/PKGBUILD: packaging/arch/navifast/PKGBUILD.in
-  arch/navifast/navifast.install: packaging/arch/navifast.install
-  arch/navifast-bin/PKGBUILD: packaging/arch/navifast-bin/PKGBUILD.in
-  arch/navifast-bin/navifast-bin.install: packaging/arch/navifast.install
-  arch/navifast-git/PKGBUILD: packaging/arch/navifast-git/PKGBUILD.in
-  arch/navifast-git/navifast-git.install: packaging/arch/navifast.install
   homebrew/navifast.rb: packaging/homebrew/navifast.rb.in
 repositories:
-  aur-source:
-    group: aur
-    url: https://aur.archlinux.org/navifast.git
-    push_url: ssh://aur@aur.archlinux.org/navifast.git
-    branch: master
-    package_path: "."
-    files:
-      arch/navifast: "."
-    version_file: ".SRCINFO"
-    version_pattern: "^\\s*pkgver = (\\S+)"
-    publish: push
-  aur-bin:
-    group: aur
-    url: https://aur.archlinux.org/navifast-bin.git
-    push_url: ssh://aur@aur.archlinux.org/navifast-bin.git
-    branch: master
-    package_path: "."
-    files:
-      arch/navifast-bin: "."
-    version_file: ".SRCINFO"
-    version_pattern: "^\\s*pkgver = (\\S+)"
-    publish: push
-  aur-git:
-    group: aur
-    url: https://aur.archlinux.org/navifast-git.git
-    push_url: ssh://aur@aur.archlinux.org/navifast-git.git
-    branch: master
-    package_path: "."
-    files:
-      arch/navifast-git: "."
-    version_file: ".SRCINFO"
-    version_pattern: "^\\s*pkgver = (\\S+)"
-    publish: push
   homebrew:
     url: https://github.com/nizarcan/homebrew-tap.git
     push_url: https://github.com/nizarcan/homebrew-tap.git

@@ -1,7 +1,6 @@
 """Exercise native and Flatpak launcher installs using current and old payloads.
 
-Uses the actual AUR package() and Flatpak install commands, without compiling or
-launching the app. Ruby provides the existing YAML parser; no Python packages.
+Uses the actual Flatpak install commands, without compiling or launching the app. Ruby provides the existing YAML parser; no Python packages.
 """
 import configparser
 import json
@@ -45,17 +44,6 @@ def payload(root, desktop):
 
 
 class LauncherInstallTest(unittest.TestCase):
-    def test_generated_aur_versions_start_at_the_requested_release(self):
-        for package in ["navifast", "navifast-bin", "navifast-git"]:
-            with self.subTest(package=package), tempfile.TemporaryDirectory() as directory:
-                recipe = Path(directory) / "PKGBUILD"
-                template = (ROOT / f"packaging/arch/{package}/PKGBUILD.in").read_text()
-                recipe.write_text(template.replace("@VERSION@", "9.8.7"))
-                version = subprocess.check_output([
-                    "bash", "-c", 'source "$1"; printf "%s" "$pkgver"', "check", str(recipe),
-                ], text=True)
-                self.assertEqual(version, "9.8.7")
-
     def check_launcher(self, prefix, desktop, window_class, icon):
         entries = list((prefix / "share/applications").glob("*.desktop"))
         self.assertEqual([p.name for p in entries], [desktop + ".desktop"])
@@ -77,29 +65,6 @@ class LauncherInstallTest(unittest.TestCase):
         self.assertFalse((prefix / "bin/navifast").is_symlink())
         self.assertTrue((prefix / "bin/navifast").is_file())
         self.assertFalse((prefix / "bin/fastpotify").exists())
-
-    def test_current_and_historical_aur_payloads_install_matching_launchers(self):
-        for package in ["navifast", "navifast-bin", "navifast-git"]:
-            for desktop in ["navifast", "fastpotify"]:
-                if package.endswith("-git") and desktop == "fastpotify":
-                    continue  # The git package builds only the current source.
-                with self.subTest(package=package, desktop=desktop), tempfile.TemporaryDirectory() as directory:
-                    root = Path(directory)
-                    if package.endswith("-bin"):
-                        relative = desktop + "-v9.8.7-x86_64-unknown-linux-gnu"
-                    elif package.endswith("-git"):
-                        relative = package
-                    else:
-                        relative = desktop + "-9.8.7"
-                    source = root / "src" / relative
-                    payload(source, desktop)
-                    template = ROOT / f"packaging/arch/{package}/PKGBUILD.in"
-                    command = "source " + shlex.quote(str(template)) + "; pkgver=9.8.7; package"
-                    subprocess.run(["bash", "-euc", command], check=True, cwd=root, env={
-                        **os.environ, "CARCH": "x86_64", "srcdir": str(root / "src"),
-                        "pkgdir": str(root / "pkg"),
-                    })
-                    self.check_launcher(root / "pkg/usr", desktop, desktop, desktop)
 
     def test_flatpak_install_commands_keep_app_id_and_icon_aligned(self):
         for manifest in ["io.github.nizarcan.Navifast.yml", "io.github.nizarcan.Navifast.bundle.yml"]:

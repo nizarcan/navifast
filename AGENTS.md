@@ -177,21 +177,16 @@ A release is not the tag alone. Do these in order:
 2. Push the `v*` tag, which triggers the release workflow. Wait for every
    required artifact and `checksums.txt`, then verify the published written
    notes, screenshot and download links. Never publish generated placeholder notes.
-3. A prerelease stops here. Keep the stable version current on the website,
-   Homebrew, and AUR. The prerelease remains available from GitHub's releases
-   page.
-4. For a stable release, only after the GitHub release exists, update
-   `docs/_config.yml` `navifast_version` and
-   `docs/_data/versions.yml`. The selector carries only the latest stable
-   version: replace its version entry, make it `current`, and point it at
-   `/download/`. Do not retain older version entries; they remain available
-   through the Changelog link. Never make the download page point at files
-   that do not exist yet.
-5. Update the Homebrew cask in the maintainer's tap and the AUR package from
-   the release's `checksums.txt`. The packaging workflow handles configured
-   destinations when `PUBLISH_HOMEBREW` and `PUBLISH_AUR` are enabled. Otherwise
-   use the in-repository packaging CLI to prepare, review and publish them;
-   see `PACKAGING.md`. Native package validation remains required.
+3. A prerelease stops here. Keep the stable version current on Homebrew. The
+   prerelease remains available from GitHub's releases page.
+4. For a stable release, update the Homebrew cask in the maintainer's tap from
+   the release's `checksums.txt`. The packaging workflow does this when
+   `PUBLISH_HOMEBREW` is enabled. Otherwise use the in-repository packaging
+   CLI to prepare, review and publish it; see `PACKAGING.md`. Native package
+   validation remains required.
+
+The website's version selector and download page are not part of a release
+until the site is reworked; leave them unchanged.
 
 Before writing release notes, read the previous two stable releases and match
 their style. Start with a short plain-language summary, use `New` and `Fixed`
@@ -201,5 +196,4 @@ include a `Thanks` section, and end with the full changelog link. Do not leave
 the generated notes in place or introduce a different section scheme for
 ordinary improvements.
 
-Skipping an applicable step ships a release that lies somewhere; the dropdown
-was forgotten once already.
+Skipping an applicable step ships a release that lies somewhere.
