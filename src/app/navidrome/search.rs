@@ -212,7 +212,10 @@ impl App {
                 request,
                 result,
             } if session == self.session && request == state.collection_request => {
-                state.appearances = Loadable::from_result(result);
+                state.appearances = Loadable::from_result(result.map(|mut albums| {
+                    newest_first(&mut albums);
+                    albums
+                }));
             }
             _ => {}
         }
@@ -411,9 +414,11 @@ impl App {
 
         // With ArtistParticipations enabled Navidrome includes track credits in getArtist.
         // Older responses without album-artist IDs still belong to the requested discography.
-        let (features, own) = std::mem::take(albums)
+        let (mut features, mut own): (Vec<_>, Vec<_>) = std::mem::take(albums)
             .into_iter()
             .partition(|album: &Album| album.credits.has_ids() && !album.credits.contains_id(&id));
+        newest_first(&mut own);
+        newest_first(&mut features);
         *albums = own;
         state.appearances = Loadable::Loaded(features);
         if let Some(client) = &self.client {
@@ -437,6 +442,12 @@ impl App {
             });
         }
     }
+}
+
+/// Artist pages list releases from the most recent year to the oldest. Releases
+/// without a year go last; equal years keep the server's order.
+fn newest_first(albums: &mut [Album]) {
+    albums.sort_by_key(|album| (album.year == 0, std::cmp::Reverse(album.year)));
 }
 
 #[cfg(feature = "navidrome-demo")]

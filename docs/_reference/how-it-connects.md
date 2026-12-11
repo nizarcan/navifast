@@ -177,7 +177,8 @@ Artist links use the IDs from OpenSubsonic's individual credits or the older
 `artistId` field. The artist page uses album-artist IDs from `getArtist` to separate
 the discography from guest appearances. When the server returns only the
 discography, a paginated, song-only `search3` lookup checks performer IDs and
-groups appearances by album ID. Opening a release loads its songs with
+groups appearances by album ID. Both lists are shown newest first by release
+year; undated releases go last. Opening a release loads its songs with
 `getAlbum`. Artist portraits and visible
 release covers use the same bounded artwork cache as the library. The artist
 header requests a 1200-pixel portrait with `getCoverArt`. Sleeves and small

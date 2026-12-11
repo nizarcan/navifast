@@ -60,7 +60,7 @@ The current build supports:
   menus remove selected occurrences or confirm deletion by name.
 - Opening credited artists from search results, album tracks, playlists, and the
   player bar. Artist pages show Discography, About, Similar artists from your
-  library, and Appears on for guest releases. The header shows the artist portrait
+  library, and Appears on for guest releases, newest first. The header shows the artist portrait
   when available and a record otherwise. Open a release cover to pick a song.
 - **Go to album** and **Go to artist** in song menus, and **Go to artist** in
   album menus, open the loaded album or its primary credited artist. The item is

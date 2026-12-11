@@ -277,7 +277,7 @@ fn artist_hit_opens_its_albums_when_playlist_lookup_fails() {
                     request.starts_with("GET /rest/getArtist.view?")
                         && request.contains("id=r%2Fx")
                 );
-                r#"{"status":"ok","artist":{"name":"Dawn","album":[{"id":"a","name":"First Light"}]}}"#
+                r#"{"status":"ok","artist":{"name":"Dawn","album":[{"id":"a","name":"First Light","year":2001},{"id":"u","name":"Undated"},{"id":"b","name":"Late Light","year":2019},{"id":"c","name":"Also 2019","year":2019}]}}"#
             };
             response(
                 "200 OK",
@@ -311,7 +311,11 @@ fn artist_hit_opens_its_albums_when_playlist_lookup_fails() {
         else {
             panic!("expected artist albums")
         };
-        assert_eq!(albums[0].name, "First Light");
+        // Newest first; equal years keep the server's order and undated releases go last.
+        assert_eq!(
+            albums.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+            ["Late Light", "Also 2019", "First Light", "Undated"]
+        );
         assert!(app.presentation.navidrome_search.artist_cover.is_none());
         // Hold the optional response until the listener leaves the artist page.
         let mut delayed = None;
