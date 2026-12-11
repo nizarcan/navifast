@@ -1952,6 +1952,45 @@ fn discover_groups_navigation_without_interrupting_playback_or_back_history() {
 }
 
 #[test]
+fn player_bar_click_leaves_the_visualizer_to_settings() {
+    use crate::settings::PlayerBarVis;
+    let mut rt = runtime("home", "restored");
+    rt.update(|s, _| s.app.presentation.settings.player_bar_vis = PlayerBarVis::Spectrum);
+    rt.frame(0.);
+    rt.settle_all();
+    assert!(
+        !rt.elements()
+            .iter()
+            .any(|e| e.label.as_deref() == Some("Player bar visualizer")),
+        "the player bar offers no visualizer control"
+    );
+    let [x, y, w, _] = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("player"))
+        .unwrap()
+        .rect;
+    // The divider strip along the top edge has only the visualizer beneath it.
+    for at in [x + w / 2., x + 4.] {
+        rt.pointer_down(at, y + 0.5);
+        rt.pointer_up(at, y + 0.5);
+        rt.frame(0.);
+        rt.settle_all();
+    }
+    assert_eq!(
+        rt.state.app.presentation.settings.player_bar_vis,
+        PlayerBarVis::Spectrum
+    );
+    let mut rt = runtime("settings", "restored");
+    rt.set_viewport((1280., 2400.), 1.);
+    click_label(&mut rt, "Waveform", 0);
+    assert_eq!(
+        rt.state.app.presentation.settings.player_bar_vis,
+        PlayerBarVis::Waveform
+    );
+}
+
+#[test]
 fn streaming_quality_menu_preserves_pause_and_fits_both_settings_layouts() {
     use crate::navidrome::quality::Quality;
     for flags in ["quality,restored", "quality,restored,light"] {

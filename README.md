@@ -108,7 +108,7 @@ The current build supports:
   equalizer even when playback volume is zero.
 - The original sidebar lists and grids, album pages, player bar and settings,
   including system/light/dark and custom themes, language, interface zoom and
-  player-bar visualizers.
+  player-bar visualizers. The player-bar visualizer is chosen in Settings.
 - Lyrics from your Navidrome server, with timed-line highlighting, click-to-seek
   and a Follow control after reading ahead. Opt-in LRCLIB lookup can fill missing
   lyrics. Word highlighting uses genuine timestamps from either source.

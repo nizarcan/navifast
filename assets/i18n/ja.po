@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: Navifast\n"
 "Report-Msgid-Bugs-To: https://github.com/nizarcan/navifast/issues/new?"
 "template=translation.yml\n"
-"POT-Creation-Date: 2026-11-25 20:51+0300\n"
+"POT-Creation-Date: 2026-12-12 01:36+0300\n"
 "PO-Revision-Date: 2026-09-09 13:30+0000\n"
 "Last-Translator: Navifast contributors\n"
 "Language-Team: Japanese\n"
@@ -59,27 +59,27 @@ msgstr "{name}、フォルダ、展開"
 msgid "Home"
 msgstr "ホーム"
 
-#: src/settings.rs:158
+#: src/settings.rs:146
 msgctxt "theme"
 msgid "Dark"
 msgstr "ダーク"
 
-#: src/settings.rs:159
+#: src/settings.rs:147
 msgctxt "theme"
 msgid "Light"
 msgstr "ライト"
 
-#: src/settings.rs:160 src/ui/desktop/preferences.rs:153
+#: src/settings.rs:148 src/ui/desktop/preferences.rs:153
 #: src/ui/desktop/preferences.rs:469
 msgid "Follow system"
 msgstr "システムに合わせる"
 
-#: src/settings.rs:186
+#: src/settings.rs:174
 msgctxt "proxy"
 msgid "Off"
 msgstr "オフ"
 
-#: src/settings.rs:187
+#: src/settings.rs:175
 msgctxt "proxy"
 msgid "System"
 msgstr "システム"
@@ -147,9 +147,9 @@ msgstr "表示を減らす"
 msgid "See more"
 msgstr "もっと見る"
 
-#: src/ui/desktop/artist.rs:65 src/ui/desktop/library.rs:1309
-#: src/ui/desktop/library.rs:1901 src/ui/desktop/library.rs:2237
-#: src/ui/desktop/library.rs:2363 src/ui/desktop/library.rs:2392
+#: src/ui/desktop/artist.rs:65 src/ui/desktop/library.rs:1315
+#: src/ui/desktop/library.rs:1905 src/ui/desktop/library.rs:2241
+#: src/ui/desktop/library.rs:2367 src/ui/desktop/library.rs:2396
 #: src/ui/desktop/playlists.rs:160 src/ui/desktop/playlists.rs:267
 #: src/ui/desktop/preferences.rs:317 src/ui/desktop/preferences.rs:389
 #: src/ui/desktop/ratings.rs:106 src/ui/desktop/scrobble.rs:36
@@ -159,7 +159,7 @@ msgid "Retry"
 msgstr "再試行"
 
 #: src/ui/desktop/artist.rs:82 src/ui/desktop/autoplay.rs:43
-#: src/ui/desktop/library.rs:1348 src/ui/desktop/library_shelf.rs:230
+#: src/ui/desktop/library.rs:1354 src/ui/desktop/library_shelf.rs:230
 msgid "Album"
 msgstr "アルバム"
 
@@ -172,7 +172,7 @@ msgid "EP"
 msgstr "EP"
 
 #: src/ui/desktop/artist.rs:278 src/ui/desktop/autoplay.rs:44
-#: src/ui/desktop/library.rs:2445 src/ui/desktop/home.rs:181
+#: src/ui/desktop/library.rs:2449 src/ui/desktop/home.rs:181
 msgid "Artist"
 msgstr "アーティスト"
 
@@ -181,8 +181,8 @@ msgid "Discography"
 msgstr "ディスコグラフィ"
 
 #: src/ui/desktop/artist.rs:330 src/ui/desktop/library.rs:766
-#: src/ui/desktop/library.rs:2144 src/ui/desktop/library.rs:2159
-#: src/ui/desktop/library.rs:2263 src/ui/keys.rs:43 src/ui/desktop/browse.rs:33
+#: src/ui/desktop/library.rs:2148 src/ui/desktop/library.rs:2163
+#: src/ui/desktop/library.rs:2267 src/ui/keys.rs:43 src/ui/desktop/browse.rs:33
 #: src/ui/desktop/albums.rs:40 src/ui/desktop/library_shelf.rs:9
 msgid "Albums"
 msgstr "アルバム"
@@ -207,11 +207,11 @@ msgstr "似ているアーティスト"
 msgid "No similar artists in your library."
 msgstr "ライブラリに似ているアーティストはいません。"
 
-#: src/ui/desktop/artist.rs:462
+#: src/ui/desktop/artist.rs:461
 msgid "Appears on"
 msgstr "参加作品"
 
-#: src/ui/desktop/artist.rs:474
+#: src/ui/desktop/artist.rs:473
 msgid "No featured releases in your library."
 msgstr "ライブラリに客演作品はありません。"
 
@@ -265,12 +265,12 @@ msgid "Next"
 msgstr "次へ"
 
 #: src/ui/desktop/library.rs:231 src/ui/desktop/library.rs:313
-#: src/ui/desktop/library.rs:1440
+#: src/ui/desktop/library.rs:1444
 msgid "Remove from Favorites"
 msgstr "お気に入りから削除"
 
 #: src/ui/desktop/library.rs:233 src/ui/desktop/library.rs:315
-#: src/ui/desktop/library.rs:1442
+#: src/ui/desktop/library.rs:1446
 msgid "Add to Favorites"
 msgstr "お気に入りに追加"
 
@@ -301,8 +301,8 @@ msgstr "アルバムへ移動"
 msgid "Remove from playlist"
 msgstr "プレイリストから削除"
 
-#: src/ui/desktop/library.rs:394 src/ui/desktop/library.rs:1053
-#: src/ui/desktop/library.rs:1278 src/ui/desktop/library.rs:1683
+#: src/ui/desktop/library.rs:394 src/ui/desktop/library.rs:1057
+#: src/ui/desktop/library.rs:1284 src/ui/desktop/library.rs:1687
 #: src/ui/desktop/queue.rs:272 src/ui/desktop/queue.rs:363
 #: src/ui/desktop/transport.rs:277
 msgid "Play"
@@ -329,7 +329,7 @@ msgstr "戻る"
 msgid "Forward"
 msgstr "進む"
 
-#: src/ui/desktop/library.rs:601 src/ui/desktop/library.rs:2081
+#: src/ui/desktop/library.rs:601 src/ui/desktop/library.rs:2085
 msgid "What do you want to play?"
 msgstr "何を再生しますか？"
 
@@ -352,8 +352,8 @@ msgstr "キーボードショートカット"
 msgid "Sign out"
 msgstr "ログアウト"
 
-#: src/ui/desktop/library.rs:710 src/ui/desktop/library.rs:874
-#: src/ui/desktop/library.rs:1546
+#: src/ui/desktop/library.rs:710 src/ui/desktop/library.rs:876
+#: src/ui/desktop/library.rs:1550
 msgid "Library order"
 msgstr "ライブラリ順"
 
@@ -381,8 +381,8 @@ msgstr "グリッド表示"
 msgid "Hide sidebar"
 msgstr "サイドバーを隠す"
 
-#: src/ui/desktop/library.rs:767 src/ui/desktop/library.rs:2143
-#: src/ui/desktop/library.rs:2158 src/ui/desktop/library.rs:2257
+#: src/ui/desktop/library.rs:767 src/ui/desktop/library.rs:2147
+#: src/ui/desktop/library.rs:2162 src/ui/desktop/library.rs:2261
 #: src/ui/desktop/browse.rs:14 src/ui/desktop/browse.rs:32
 msgid "Songs"
 msgstr "曲"
@@ -395,13 +395,13 @@ msgstr "ジャンル"
 msgid "Listening stats"
 msgstr "再生統計"
 
-#: src/ui/desktop/library.rs:794 src/ui/desktop/library.rs:2035
-#: src/ui/desktop/library.rs:2161 src/ui/desktop/library.rs:2208
+#: src/ui/desktop/library.rs:794 src/ui/desktop/library.rs:2039
+#: src/ui/desktop/library.rs:2165 src/ui/desktop/library.rs:2212
 #: src/ui/desktop/library_shelf.rs:10 src/ui/desktop/library_shelf.rs:181
 msgid "Playlists"
 msgstr "プレイリスト"
 
-#: src/ui/desktop/library.rs:795 src/ui/desktop/library.rs:2341
+#: src/ui/desktop/library.rs:795 src/ui/desktop/library.rs:2345
 #: src/ui/keys.rs:47
 msgid "Favorites"
 msgstr "お気に入り"
@@ -410,146 +410,146 @@ msgstr "お気に入り"
 msgid "Discover"
 msgstr "見つける"
 
-#: src/ui/desktop/library.rs:833
+#: src/ui/desktop/library.rs:835
 msgid "Library"
 msgstr "ライブラリ"
 
-#: src/ui/desktop/library.rs:841 src/ui/desktop/library.rs:882
+#: src/ui/desktop/library.rs:843 src/ui/desktop/library.rs:884
 msgid "Search in Your Library"
 msgstr "ライブラリ内を検索"
 
-#: src/ui/desktop/library.rs:858
+#: src/ui/desktop/library.rs:860
 msgid "Library options"
 msgstr "ライブラリのオプション"
 
-#: src/ui/desktop/library.rs:916
+#: src/ui/desktop/library.rs:918
 #, rust-format
 msgid "Show {kind}"
 msgstr "{kind}を表示"
 
-#: src/ui/desktop/library.rs:1117 src/ui/desktop/library.rs:1394
+#: src/ui/desktop/library.rs:1123 src/ui/desktop/library.rs:1400
 #: src/ui/desktop/home.rs:307 src/ui/desktop/library_shelf.rs:229
 msgid "Playlist"
 msgstr "プレイリスト"
 
-#: src/ui/desktop/library.rs:1208
+#: src/ui/desktop/library.rs:1214
 msgid "No albums"
 msgstr "アルバムがありません"
 
-#: src/ui/desktop/library.rs:1209 src/ui/desktop/home.rs:137
+#: src/ui/desktop/library.rs:1215 src/ui/desktop/home.rs:137
 msgid "Albums in your Navidrome library appear here."
 msgstr "Navidromeライブラリのアルバムがここに表示されます。"
 
-#: src/ui/desktop/library.rs:1229
+#: src/ui/desktop/library.rs:1235
 msgid "View artwork"
 msgstr "アートワークを表示"
 
-#: src/ui/desktop/library.rs:1278 src/ui/desktop/library.rs:1681
+#: src/ui/desktop/library.rs:1284 src/ui/desktop/library.rs:1685
 #: src/ui/desktop/transport.rs:277
 msgid "Pause"
 msgstr "一時停止"
 
-#: src/ui/desktop/library.rs:1336 src/ui/desktop/library.rs:1399
-#: src/ui/desktop/library.rs:1738 src/ui/desktop/library.rs:2193
+#: src/ui/desktop/library.rs:1342 src/ui/desktop/library.rs:1405
+#: src/ui/desktop/library.rs:1742 src/ui/desktop/library.rs:2197
 #: src/ui/desktop/home.rs:217 src/ui/desktop/queue.rs:324
 msgid "More"
 msgstr "その他"
 
-#: src/ui/desktop/library.rs:1414 src/ui/desktop/queue.rs:104
+#: src/ui/desktop/library.rs:1420 src/ui/desktop/queue.rs:104
 msgid "Nothing here yet."
 msgstr "まだ何もありません。"
 
-#: src/ui/desktop/library.rs:1490
+#: src/ui/desktop/library.rs:1494
 msgctxt "column heading"
 msgid "TITLE"
 msgstr "タイトル"
 
-#: src/ui/desktop/library.rs:1548
+#: src/ui/desktop/library.rs:1552
 msgid "Sort by playlist order"
 msgstr "プレイリストの順に並べ替え"
 
-#: src/ui/desktop/library.rs:1555
+#: src/ui/desktop/library.rs:1559
 #, rust-format
 msgid "Sort by {column}"
 msgstr "{column}で並べ替え"
 
-#: src/ui/desktop/library.rs:1562
+#: src/ui/desktop/library.rs:1566
 msgid "Sort by duration"
 msgstr "再生時間で並べ替え"
 
-#: src/ui/desktop/library.rs:2037 src/ui/desktop/playlists.rs:20
+#: src/ui/desktop/library.rs:2041 src/ui/desktop/playlists.rs:20
 msgid "Create playlist"
 msgstr "プレイリストを作成"
 
-#: src/ui/desktop/library.rs:2047 src/ui/desktop/library.rs:2352
+#: src/ui/desktop/library.rs:2051 src/ui/desktop/library.rs:2356
 #: src/ui/desktop/home.rs:233 src/ui/desktop/browse.rs:23
 #: src/ui/desktop/albums.rs:65 src/ui/desktop/stats.rs:22
 msgid "Refresh"
 msgstr "更新"
 
-#: src/ui/desktop/library.rs:2065 src/ui/desktop/library_shelf.rs:188
+#: src/ui/desktop/library.rs:2069 src/ui/desktop/library_shelf.rs:188
 msgid "No playlists"
 msgstr "プレイリストがありません"
 
-#: src/ui/desktop/library.rs:2066
+#: src/ui/desktop/library.rs:2070
 msgid "Playlists available on your server appear here."
 msgstr "サーバーで利用可能なプレイリストがここに表示されます。"
 
-#: src/ui/desktop/library.rs:2080
+#: src/ui/desktop/library.rs:2084
 msgid "Search"
 msgstr "検索"
 
-#: src/ui/desktop/library.rs:2089
+#: src/ui/desktop/library.rs:2093
 msgid "Recent searches"
 msgstr "最近の検索"
 
-#: src/ui/desktop/library.rs:2099 src/ui/desktop/downloads.rs:58
+#: src/ui/desktop/library.rs:2103 src/ui/desktop/downloads.rs:58
 msgid "Remove"
 msgstr "削除"
 
-#: src/ui/desktop/library.rs:2145 src/ui/desktop/library.rs:2160
-#: src/ui/desktop/library.rs:2269
+#: src/ui/desktop/library.rs:2149 src/ui/desktop/library.rs:2164
+#: src/ui/desktop/library.rs:2273
 msgid "Artists"
 msgstr "アーティスト"
 
-#: src/ui/desktop/library.rs:2219
+#: src/ui/desktop/library.rs:2223
 #, rust-format
 msgid "No results for “{query}”"
 msgstr "「{query}」の検索結果はありません"
 
-#: src/ui/desktop/library.rs:2221
+#: src/ui/desktop/library.rs:2225
 msgid "Check the spelling, or try fewer words."
 msgstr "スペルを確認するか、語句を減らしてください。"
 
-#: src/ui/desktop/library.rs:2258
+#: src/ui/desktop/library.rs:2262
 msgid "Songs you favorite appear here."
 msgstr "お気に入りの曲がここに表示されます。"
 
-#: src/ui/desktop/library.rs:2264
+#: src/ui/desktop/library.rs:2268
 msgid "Albums you favorite appear here."
 msgstr "お気に入りのアルバムがここに表示されます。"
 
-#: src/ui/desktop/library.rs:2270
+#: src/ui/desktop/library.rs:2274
 msgid "Artists you favorite appear here."
 msgstr "お気に入りのアーティストがここに表示されます。"
 
-#: src/ui/desktop/library.rs:2283 src/ui/desktop/home.rs:123
+#: src/ui/desktop/library.rs:2287 src/ui/desktop/home.rs:123
 msgid "See all"
 msgstr "すべて表示"
 
-#: src/ui/desktop/library.rs:2342
+#: src/ui/desktop/library.rs:2346
 msgid "Favorite Songs"
 msgstr "お気に入りの曲"
 
-#: src/ui/desktop/library.rs:2343
+#: src/ui/desktop/library.rs:2347
 msgid "Favorite Albums"
 msgstr "お気に入りのアルバム"
 
-#: src/ui/desktop/library.rs:2344
+#: src/ui/desktop/library.rs:2348
 msgid "Favorite Artists"
 msgstr "お気に入りのアーティスト"
 
-#: src/ui/desktop/library.rs:2384
+#: src/ui/desktop/library.rs:2388
 #, rust-format
 msgid "Could not update Favorites for {name}. {error}"
 msgstr "「{name}」のお気に入りの設定を更新できませんでした。{error}"
@@ -698,7 +698,7 @@ msgstr "ライブラリの曲をランダムに続けて再生"
 msgid "Finding a library song…"
 msgstr "ライブラリの曲を検索中…"
 
-#: src/ui/desktop/queue.rs:98 src/ui/desktop/transport.rs:214
+#: src/ui/desktop/queue.rs:98 src/ui/desktop/transport.rs:216
 msgid "Now playing"
 msgstr "再生中"
 
@@ -907,7 +907,7 @@ msgstr "アルバムアートの色"
 msgid "Use the current cover's colour on pages and the player bar."
 msgstr "現在のカバーの色をページとプレイヤーバーに使います。"
 
-#: src/ui/desktop/preferences.rs:537 src/ui/desktop/transport.rs:474
+#: src/ui/desktop/preferences.rs:537
 msgid "Player bar visualizer"
 msgstr "プレイヤーバーのビジュアライザー"
 
@@ -1024,19 +1024,19 @@ msgstr "「{query}」に一致する設定はありません"
 msgid "Try fewer words, or check the spelling."
 msgstr "語句を減らすか、スペルを確認してください。"
 
-#: src/ui/desktop/transport.rs:136
+#: src/ui/desktop/transport.rs:138
 msgid "Shuffle"
 msgstr "シャッフル"
 
-#: src/ui/desktop/transport.rs:159
+#: src/ui/desktop/transport.rs:161
 msgid "Repeat off"
 msgstr "リピートなし"
 
-#: src/ui/desktop/transport.rs:160
+#: src/ui/desktop/transport.rs:162
 msgid "Repeat all"
 msgstr "すべてリピート"
 
-#: src/ui/desktop/transport.rs:161
+#: src/ui/desktop/transport.rs:163
 msgid "Repeat one"
 msgstr "1曲リピート"
 
@@ -1067,10 +1067,6 @@ msgstr "ミュート"
 #: src/ui/desktop/transport.rs:427
 msgid "Volume (%)"
 msgstr "音量 (%)"
-
-#: src/ui/desktop/transport.rs:475
-msgid "Click to change the visualizer"
-msgstr "クリックでビジュアライザーを切り替え"
 
 #: src/ui/keys.rs:12
 msgctxt "key"

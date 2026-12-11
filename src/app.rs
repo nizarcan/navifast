@@ -91,9 +91,6 @@ impl App {
                 p.settings.sidebar_visible = !p.settings.sidebar_visible
             }
             crate::model::Action::SetLibraryGrid(grid) => p.settings.sidebar_grid = grid,
-            crate::model::Action::CyclePlayerBarVis => {
-                p.settings.player_bar_vis = p.settings.player_bar_vis.next()
-            }
             crate::model::Action::ReloadThemes => {
                 p.custom_themes.start(
                     p.dirs.config.join("themes"),

@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: Navifast\n"
 "Report-Msgid-Bugs-To: https://github.com/nizarcan/navifast/issues/new?"
 "template=translation.yml\n"
-"POT-Creation-Date: 2026-11-25 20:51+0300\n"
+"POT-Creation-Date: 2026-12-12 01:36+0300\n"
 "PO-Revision-Date: 2026-09-09 13:30+0000\n"
 "Last-Translator: Navifast contributors\n"
 "Language-Team: Dutch\n"
@@ -63,27 +63,27 @@ msgstr "{name}, map, uitgevouwen"
 msgid "Home"
 msgstr "Home"
 
-#: src/settings.rs:158
+#: src/settings.rs:146
 msgctxt "theme"
 msgid "Dark"
 msgstr "Donker"
 
-#: src/settings.rs:159
+#: src/settings.rs:147
 msgctxt "theme"
 msgid "Light"
 msgstr "Licht"
 
-#: src/settings.rs:160 src/ui/desktop/preferences.rs:153
+#: src/settings.rs:148 src/ui/desktop/preferences.rs:153
 #: src/ui/desktop/preferences.rs:469
 msgid "Follow system"
 msgstr "Systeem volgen"
 
-#: src/settings.rs:186
+#: src/settings.rs:174
 msgctxt "proxy"
 msgid "Off"
 msgstr "Uit"
 
-#: src/settings.rs:187
+#: src/settings.rs:175
 msgctxt "proxy"
 msgid "System"
 msgstr "Systeem"
@@ -152,9 +152,9 @@ msgstr "Minder tonen"
 msgid "See more"
 msgstr "Meer tonen"
 
-#: src/ui/desktop/artist.rs:65 src/ui/desktop/library.rs:1309
-#: src/ui/desktop/library.rs:1901 src/ui/desktop/library.rs:2237
-#: src/ui/desktop/library.rs:2363 src/ui/desktop/library.rs:2392
+#: src/ui/desktop/artist.rs:65 src/ui/desktop/library.rs:1315
+#: src/ui/desktop/library.rs:1905 src/ui/desktop/library.rs:2241
+#: src/ui/desktop/library.rs:2367 src/ui/desktop/library.rs:2396
 #: src/ui/desktop/playlists.rs:160 src/ui/desktop/playlists.rs:267
 #: src/ui/desktop/preferences.rs:317 src/ui/desktop/preferences.rs:389
 #: src/ui/desktop/ratings.rs:106 src/ui/desktop/scrobble.rs:36
@@ -164,7 +164,7 @@ msgid "Retry"
 msgstr "Opnieuw proberen"
 
 #: src/ui/desktop/artist.rs:82 src/ui/desktop/autoplay.rs:43
-#: src/ui/desktop/library.rs:1348 src/ui/desktop/library_shelf.rs:230
+#: src/ui/desktop/library.rs:1354 src/ui/desktop/library_shelf.rs:230
 msgid "Album"
 msgstr "Album"
 
@@ -177,7 +177,7 @@ msgid "EP"
 msgstr "EP"
 
 #: src/ui/desktop/artist.rs:278 src/ui/desktop/autoplay.rs:44
-#: src/ui/desktop/library.rs:2445 src/ui/desktop/home.rs:181
+#: src/ui/desktop/library.rs:2449 src/ui/desktop/home.rs:181
 msgid "Artist"
 msgstr "Artiest"
 
@@ -186,8 +186,8 @@ msgid "Discography"
 msgstr "Discografie"
 
 #: src/ui/desktop/artist.rs:330 src/ui/desktop/library.rs:766
-#: src/ui/desktop/library.rs:2144 src/ui/desktop/library.rs:2159
-#: src/ui/desktop/library.rs:2263 src/ui/keys.rs:43 src/ui/desktop/browse.rs:33
+#: src/ui/desktop/library.rs:2148 src/ui/desktop/library.rs:2163
+#: src/ui/desktop/library.rs:2267 src/ui/keys.rs:43 src/ui/desktop/browse.rs:33
 #: src/ui/desktop/albums.rs:40 src/ui/desktop/library_shelf.rs:9
 msgid "Albums"
 msgstr "Albums"
@@ -212,11 +212,11 @@ msgstr "Vergelijkbare artiesten"
 msgid "No similar artists in your library."
 msgstr "Geen vergelijkbare artiesten in je bibliotheek."
 
-#: src/ui/desktop/artist.rs:462
+#: src/ui/desktop/artist.rs:461
 msgid "Appears on"
 msgstr "Komt voor op"
 
-#: src/ui/desktop/artist.rs:474
+#: src/ui/desktop/artist.rs:473
 msgid "No featured releases in your library."
 msgstr "Geen gastoptredens in je bibliotheek."
 
@@ -271,12 +271,12 @@ msgid "Next"
 msgstr "Volgende"
 
 #: src/ui/desktop/library.rs:231 src/ui/desktop/library.rs:313
-#: src/ui/desktop/library.rs:1440
+#: src/ui/desktop/library.rs:1444
 msgid "Remove from Favorites"
 msgstr "Verwijderen uit favorieten"
 
 #: src/ui/desktop/library.rs:233 src/ui/desktop/library.rs:315
-#: src/ui/desktop/library.rs:1442
+#: src/ui/desktop/library.rs:1446
 msgid "Add to Favorites"
 msgstr "Toevoegen aan favorieten"
 
@@ -307,8 +307,8 @@ msgstr "Ga naar album"
 msgid "Remove from playlist"
 msgstr "Uit afspeellijst verwijderen"
 
-#: src/ui/desktop/library.rs:394 src/ui/desktop/library.rs:1053
-#: src/ui/desktop/library.rs:1278 src/ui/desktop/library.rs:1683
+#: src/ui/desktop/library.rs:394 src/ui/desktop/library.rs:1057
+#: src/ui/desktop/library.rs:1284 src/ui/desktop/library.rs:1687
 #: src/ui/desktop/queue.rs:272 src/ui/desktop/queue.rs:363
 #: src/ui/desktop/transport.rs:277
 msgid "Play"
@@ -335,7 +335,7 @@ msgstr "Terug"
 msgid "Forward"
 msgstr "Vooruit"
 
-#: src/ui/desktop/library.rs:601 src/ui/desktop/library.rs:2081
+#: src/ui/desktop/library.rs:601 src/ui/desktop/library.rs:2085
 msgid "What do you want to play?"
 msgstr "Wat wil je afspelen?"
 
@@ -358,8 +358,8 @@ msgstr "Sneltoetsen"
 msgid "Sign out"
 msgstr "Uitloggen"
 
-#: src/ui/desktop/library.rs:710 src/ui/desktop/library.rs:874
-#: src/ui/desktop/library.rs:1546
+#: src/ui/desktop/library.rs:710 src/ui/desktop/library.rs:876
+#: src/ui/desktop/library.rs:1550
 msgid "Library order"
 msgstr "Bibliotheekvolgorde"
 
@@ -387,8 +387,8 @@ msgstr "Rasterweergave"
 msgid "Hide sidebar"
 msgstr "Zijbalk verbergen"
 
-#: src/ui/desktop/library.rs:767 src/ui/desktop/library.rs:2143
-#: src/ui/desktop/library.rs:2158 src/ui/desktop/library.rs:2257
+#: src/ui/desktop/library.rs:767 src/ui/desktop/library.rs:2147
+#: src/ui/desktop/library.rs:2162 src/ui/desktop/library.rs:2261
 #: src/ui/desktop/browse.rs:14 src/ui/desktop/browse.rs:32
 msgid "Songs"
 msgstr "Nummers"
@@ -401,13 +401,13 @@ msgstr "Genres"
 msgid "Listening stats"
 msgstr "Luisterstatistieken"
 
-#: src/ui/desktop/library.rs:794 src/ui/desktop/library.rs:2035
-#: src/ui/desktop/library.rs:2161 src/ui/desktop/library.rs:2208
+#: src/ui/desktop/library.rs:794 src/ui/desktop/library.rs:2039
+#: src/ui/desktop/library.rs:2165 src/ui/desktop/library.rs:2212
 #: src/ui/desktop/library_shelf.rs:10 src/ui/desktop/library_shelf.rs:181
 msgid "Playlists"
 msgstr "Playlists"
 
-#: src/ui/desktop/library.rs:795 src/ui/desktop/library.rs:2341
+#: src/ui/desktop/library.rs:795 src/ui/desktop/library.rs:2345
 #: src/ui/keys.rs:47
 msgid "Favorites"
 msgstr "Favorieten"
@@ -416,146 +416,146 @@ msgstr "Favorieten"
 msgid "Discover"
 msgstr "Ontdekken"
 
-#: src/ui/desktop/library.rs:833
+#: src/ui/desktop/library.rs:835
 msgid "Library"
 msgstr "Bibliotheek"
 
-#: src/ui/desktop/library.rs:841 src/ui/desktop/library.rs:882
+#: src/ui/desktop/library.rs:843 src/ui/desktop/library.rs:884
 msgid "Search in Your Library"
 msgstr "Zoeken in je bibliotheek"
 
-#: src/ui/desktop/library.rs:858
+#: src/ui/desktop/library.rs:860
 msgid "Library options"
 msgstr "Bibliotheekopties"
 
-#: src/ui/desktop/library.rs:916
+#: src/ui/desktop/library.rs:918
 #, rust-format
 msgid "Show {kind}"
 msgstr "{kind} tonen"
 
-#: src/ui/desktop/library.rs:1117 src/ui/desktop/library.rs:1394
+#: src/ui/desktop/library.rs:1123 src/ui/desktop/library.rs:1400
 #: src/ui/desktop/home.rs:307 src/ui/desktop/library_shelf.rs:229
 msgid "Playlist"
 msgstr "Playlist"
 
-#: src/ui/desktop/library.rs:1208
+#: src/ui/desktop/library.rs:1214
 msgid "No albums"
 msgstr "Geen albums"
 
-#: src/ui/desktop/library.rs:1209 src/ui/desktop/home.rs:137
+#: src/ui/desktop/library.rs:1215 src/ui/desktop/home.rs:137
 msgid "Albums in your Navidrome library appear here."
 msgstr "Albums uit je Navidrome-bibliotheek verschijnen hier."
 
-#: src/ui/desktop/library.rs:1229
+#: src/ui/desktop/library.rs:1235
 msgid "View artwork"
 msgstr "Hoes bekijken"
 
-#: src/ui/desktop/library.rs:1278 src/ui/desktop/library.rs:1681
+#: src/ui/desktop/library.rs:1284 src/ui/desktop/library.rs:1685
 #: src/ui/desktop/transport.rs:277
 msgid "Pause"
 msgstr "Pauzeren"
 
-#: src/ui/desktop/library.rs:1336 src/ui/desktop/library.rs:1399
-#: src/ui/desktop/library.rs:1738 src/ui/desktop/library.rs:2193
+#: src/ui/desktop/library.rs:1342 src/ui/desktop/library.rs:1405
+#: src/ui/desktop/library.rs:1742 src/ui/desktop/library.rs:2197
 #: src/ui/desktop/home.rs:217 src/ui/desktop/queue.rs:324
 msgid "More"
 msgstr "Meer"
 
-#: src/ui/desktop/library.rs:1414 src/ui/desktop/queue.rs:104
+#: src/ui/desktop/library.rs:1420 src/ui/desktop/queue.rs:104
 msgid "Nothing here yet."
 msgstr "Hier staat nog niets."
 
-#: src/ui/desktop/library.rs:1490
+#: src/ui/desktop/library.rs:1494
 msgctxt "column heading"
 msgid "TITLE"
 msgstr "TITEL"
 
-#: src/ui/desktop/library.rs:1548
+#: src/ui/desktop/library.rs:1552
 msgid "Sort by playlist order"
 msgstr "Sorteren op playlistvolgorde"
 
-#: src/ui/desktop/library.rs:1555
+#: src/ui/desktop/library.rs:1559
 #, rust-format
 msgid "Sort by {column}"
 msgstr "Sorteren op {column}"
 
-#: src/ui/desktop/library.rs:1562
+#: src/ui/desktop/library.rs:1566
 msgid "Sort by duration"
 msgstr "Sorteren op duur"
 
-#: src/ui/desktop/library.rs:2037 src/ui/desktop/playlists.rs:20
+#: src/ui/desktop/library.rs:2041 src/ui/desktop/playlists.rs:20
 msgid "Create playlist"
 msgstr "Afspeellijst maken"
 
-#: src/ui/desktop/library.rs:2047 src/ui/desktop/library.rs:2352
+#: src/ui/desktop/library.rs:2051 src/ui/desktop/library.rs:2356
 #: src/ui/desktop/home.rs:233 src/ui/desktop/browse.rs:23
 #: src/ui/desktop/albums.rs:65 src/ui/desktop/stats.rs:22
 msgid "Refresh"
 msgstr "Vernieuwen"
 
-#: src/ui/desktop/library.rs:2065 src/ui/desktop/library_shelf.rs:188
+#: src/ui/desktop/library.rs:2069 src/ui/desktop/library_shelf.rs:188
 msgid "No playlists"
 msgstr "Geen playlists"
 
-#: src/ui/desktop/library.rs:2066
+#: src/ui/desktop/library.rs:2070
 msgid "Playlists available on your server appear here."
 msgstr "Playlists die beschikbaar zijn op je server verschijnen hier."
 
-#: src/ui/desktop/library.rs:2080
+#: src/ui/desktop/library.rs:2084
 msgid "Search"
 msgstr "Zoeken"
 
-#: src/ui/desktop/library.rs:2089
+#: src/ui/desktop/library.rs:2093
 msgid "Recent searches"
 msgstr "Recente zoekopdrachten"
 
-#: src/ui/desktop/library.rs:2099 src/ui/desktop/downloads.rs:58
+#: src/ui/desktop/library.rs:2103 src/ui/desktop/downloads.rs:58
 msgid "Remove"
 msgstr "Verwijderen"
 
-#: src/ui/desktop/library.rs:2145 src/ui/desktop/library.rs:2160
-#: src/ui/desktop/library.rs:2269
+#: src/ui/desktop/library.rs:2149 src/ui/desktop/library.rs:2164
+#: src/ui/desktop/library.rs:2273
 msgid "Artists"
 msgstr "Artiesten"
 
-#: src/ui/desktop/library.rs:2219
+#: src/ui/desktop/library.rs:2223
 #, rust-format
 msgid "No results for “{query}”"
 msgstr "Geen resultaten voor “{query}”"
 
-#: src/ui/desktop/library.rs:2221
+#: src/ui/desktop/library.rs:2225
 msgid "Check the spelling, or try fewer words."
 msgstr "Controleer de spelling of probeer minder woorden."
 
-#: src/ui/desktop/library.rs:2258
+#: src/ui/desktop/library.rs:2262
 msgid "Songs you favorite appear here."
 msgstr "Je favoriete nummers verschijnen hier."
 
-#: src/ui/desktop/library.rs:2264
+#: src/ui/desktop/library.rs:2268
 msgid "Albums you favorite appear here."
 msgstr "Je favoriete albums verschijnen hier."
 
-#: src/ui/desktop/library.rs:2270
+#: src/ui/desktop/library.rs:2274
 msgid "Artists you favorite appear here."
 msgstr "Je favoriete artiesten verschijnen hier."
 
-#: src/ui/desktop/library.rs:2283 src/ui/desktop/home.rs:123
+#: src/ui/desktop/library.rs:2287 src/ui/desktop/home.rs:123
 msgid "See all"
 msgstr "Alles bekijken"
 
-#: src/ui/desktop/library.rs:2342
+#: src/ui/desktop/library.rs:2346
 msgid "Favorite Songs"
 msgstr "Favoriete nummers"
 
-#: src/ui/desktop/library.rs:2343
+#: src/ui/desktop/library.rs:2347
 msgid "Favorite Albums"
 msgstr "Favoriete albums"
 
-#: src/ui/desktop/library.rs:2344
+#: src/ui/desktop/library.rs:2348
 msgid "Favorite Artists"
 msgstr "Favoriete artiesten"
 
-#: src/ui/desktop/library.rs:2384
+#: src/ui/desktop/library.rs:2388
 #, rust-format
 msgid "Could not update Favorites for {name}. {error}"
 msgstr "Kan de favorieten voor {name} niet bijwerken. {error}"
@@ -707,7 +707,7 @@ msgstr "Doorgaan met willekeurige nummers uit je bibliotheek"
 msgid "Finding a library song…"
 msgstr "Een nummer uit de bibliotheek zoeken…"
 
-#: src/ui/desktop/queue.rs:98 src/ui/desktop/transport.rs:214
+#: src/ui/desktop/queue.rs:98 src/ui/desktop/transport.rs:216
 msgid "Now playing"
 msgstr "Wordt afgespeeld"
 
@@ -917,7 +917,7 @@ msgstr "Kleur van albumhoes"
 msgid "Use the current cover's colour on pages and the player bar."
 msgstr "Gebruik de kleur van de huidige cover op pagina's en in de spelerbalk."
 
-#: src/ui/desktop/preferences.rs:537 src/ui/desktop/transport.rs:474
+#: src/ui/desktop/preferences.rs:537
 msgid "Player bar visualizer"
 msgstr "Visualisatie in de spelerbalk"
 
@@ -1034,19 +1034,19 @@ msgstr "Geen instellingen voor “{query}”"
 msgid "Try fewer words, or check the spelling."
 msgstr "Probeer minder woorden of controleer de spelling."
 
-#: src/ui/desktop/transport.rs:136
+#: src/ui/desktop/transport.rs:138
 msgid "Shuffle"
 msgstr "Willekeurige volgorde"
 
-#: src/ui/desktop/transport.rs:159
+#: src/ui/desktop/transport.rs:161
 msgid "Repeat off"
 msgstr "Herhalen uit"
 
-#: src/ui/desktop/transport.rs:160
+#: src/ui/desktop/transport.rs:162
 msgid "Repeat all"
 msgstr "Alles herhalen"
 
-#: src/ui/desktop/transport.rs:161
+#: src/ui/desktop/transport.rs:163
 msgid "Repeat one"
 msgstr "Eén nummer herhalen"
 
@@ -1077,10 +1077,6 @@ msgstr "Dempen"
 #: src/ui/desktop/transport.rs:427
 msgid "Volume (%)"
 msgstr "Volume (%)"
-
-#: src/ui/desktop/transport.rs:475
-msgid "Click to change the visualizer"
-msgstr "Klik om de visualisatie te wisselen"
 
 #: src/ui/keys.rs:12
 msgctxt "key"

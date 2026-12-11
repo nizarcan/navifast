@@ -307,7 +307,6 @@ pub enum Action {
         playlist_order: Option<Vec<String>>,
     },
     ShowWindow,
-    CyclePlayerBarVis,
     ToggleEq,
     SetEqBand(usize, f32),
     SetEqPreamp(f32),

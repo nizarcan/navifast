@@ -466,14 +466,11 @@ pub(super) fn player(v: &Paint<'_>) -> El {
         .fill(color(fill))
         .px(16.)
         .clip_soft(0.);
+    // Decoration only: the mode is chosen in Settings, so the bar takes no clicks.
     let mut plot = el()
         .absolute(0., 0.)
         .w_full()
         .h(height)
-        .role("button")
-        .label(v.tr(mark("Player bar visualizer")))
-        .help(v.tr(mark("Click to change the visualizer")))
-        .on_press(|s: &mut State, tx: &mut rune::Tx| s.dispatch(Action::CyclePlayerBarVis, tx))
         .on_layout(|s: &mut State, r| s.plot_width = r[2]);
     match a.presentation.settings.player_bar_vis {
         PlayerBarVis::Spectrum => {

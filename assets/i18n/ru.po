@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: Navifast\n"
 "Report-Msgid-Bugs-To: https://github.com/nizarcan/navifast/issues/new?"
 "template=translation.yml\n"
-"POT-Creation-Date: 2026-11-25 20:51+0300\n"
+"POT-Creation-Date: 2026-12-12 01:36+0300\n"
 "PO-Revision-Date: 2026-09-23 20:00+0000\n"
 "Last-Translator: Navifast contributors\n"
 "Language-Team: Russian\n"
@@ -68,27 +68,27 @@ msgstr "{name}, папка, развёрнута"
 msgid "Home"
 msgstr "Главная"
 
-#: src/settings.rs:158
+#: src/settings.rs:146
 msgctxt "theme"
 msgid "Dark"
 msgstr "Тёмная"
 
-#: src/settings.rs:159
+#: src/settings.rs:147
 msgctxt "theme"
 msgid "Light"
 msgstr "Светлая"
 
-#: src/settings.rs:160 src/ui/desktop/preferences.rs:153
+#: src/settings.rs:148 src/ui/desktop/preferences.rs:153
 #: src/ui/desktop/preferences.rs:469
 msgid "Follow system"
 msgstr "Как в системе"
 
-#: src/settings.rs:186
+#: src/settings.rs:174
 msgctxt "proxy"
 msgid "Off"
 msgstr "Выкл."
 
-#: src/settings.rs:187
+#: src/settings.rs:175
 msgctxt "proxy"
 msgid "System"
 msgstr "Системный"
@@ -158,9 +158,9 @@ msgstr "Свернуть"
 msgid "See more"
 msgstr "Показать ещё"
 
-#: src/ui/desktop/artist.rs:65 src/ui/desktop/library.rs:1309
-#: src/ui/desktop/library.rs:1901 src/ui/desktop/library.rs:2237
-#: src/ui/desktop/library.rs:2363 src/ui/desktop/library.rs:2392
+#: src/ui/desktop/artist.rs:65 src/ui/desktop/library.rs:1315
+#: src/ui/desktop/library.rs:1905 src/ui/desktop/library.rs:2241
+#: src/ui/desktop/library.rs:2367 src/ui/desktop/library.rs:2396
 #: src/ui/desktop/playlists.rs:160 src/ui/desktop/playlists.rs:267
 #: src/ui/desktop/preferences.rs:317 src/ui/desktop/preferences.rs:389
 #: src/ui/desktop/ratings.rs:106 src/ui/desktop/scrobble.rs:36
@@ -170,7 +170,7 @@ msgid "Retry"
 msgstr "Повторить"
 
 #: src/ui/desktop/artist.rs:82 src/ui/desktop/autoplay.rs:43
-#: src/ui/desktop/library.rs:1348 src/ui/desktop/library_shelf.rs:230
+#: src/ui/desktop/library.rs:1354 src/ui/desktop/library_shelf.rs:230
 msgid "Album"
 msgstr "Альбом"
 
@@ -183,7 +183,7 @@ msgid "EP"
 msgstr "Мини-альбом"
 
 #: src/ui/desktop/artist.rs:278 src/ui/desktop/autoplay.rs:44
-#: src/ui/desktop/library.rs:2445 src/ui/desktop/home.rs:181
+#: src/ui/desktop/library.rs:2449 src/ui/desktop/home.rs:181
 msgid "Artist"
 msgstr "Исполнитель"
 
@@ -192,8 +192,8 @@ msgid "Discography"
 msgstr "Дискография"
 
 #: src/ui/desktop/artist.rs:330 src/ui/desktop/library.rs:766
-#: src/ui/desktop/library.rs:2144 src/ui/desktop/library.rs:2159
-#: src/ui/desktop/library.rs:2263 src/ui/keys.rs:43 src/ui/desktop/browse.rs:33
+#: src/ui/desktop/library.rs:2148 src/ui/desktop/library.rs:2163
+#: src/ui/desktop/library.rs:2267 src/ui/keys.rs:43 src/ui/desktop/browse.rs:33
 #: src/ui/desktop/albums.rs:40 src/ui/desktop/library_shelf.rs:9
 msgid "Albums"
 msgstr "Альбомы"
@@ -218,11 +218,11 @@ msgstr "Похожие исполнители"
 msgid "No similar artists in your library."
 msgstr "В вашей медиатеке нет похожих исполнителей."
 
-#: src/ui/desktop/artist.rs:462
+#: src/ui/desktop/artist.rs:461
 msgid "Appears on"
 msgstr "Встречается в"
 
-#: src/ui/desktop/artist.rs:474
+#: src/ui/desktop/artist.rs:473
 msgid "No featured releases in your library."
 msgstr "В вашей медиатеке нет релизов с гостевым участием."
 
@@ -277,12 +277,12 @@ msgid "Next"
 msgstr "Следующий"
 
 #: src/ui/desktop/library.rs:231 src/ui/desktop/library.rs:313
-#: src/ui/desktop/library.rs:1440
+#: src/ui/desktop/library.rs:1444
 msgid "Remove from Favorites"
 msgstr "Удалить из избранного"
 
 #: src/ui/desktop/library.rs:233 src/ui/desktop/library.rs:315
-#: src/ui/desktop/library.rs:1442
+#: src/ui/desktop/library.rs:1446
 msgid "Add to Favorites"
 msgstr "Добавить в избранное"
 
@@ -313,8 +313,8 @@ msgstr "Перейти к альбому"
 msgid "Remove from playlist"
 msgstr "Убрать из плейлиста"
 
-#: src/ui/desktop/library.rs:394 src/ui/desktop/library.rs:1053
-#: src/ui/desktop/library.rs:1278 src/ui/desktop/library.rs:1683
+#: src/ui/desktop/library.rs:394 src/ui/desktop/library.rs:1057
+#: src/ui/desktop/library.rs:1284 src/ui/desktop/library.rs:1687
 #: src/ui/desktop/queue.rs:272 src/ui/desktop/queue.rs:363
 #: src/ui/desktop/transport.rs:277
 msgid "Play"
@@ -341,7 +341,7 @@ msgstr "Назад"
 msgid "Forward"
 msgstr "Вперёд"
 
-#: src/ui/desktop/library.rs:601 src/ui/desktop/library.rs:2081
+#: src/ui/desktop/library.rs:601 src/ui/desktop/library.rs:2085
 msgid "What do you want to play?"
 msgstr "Что хочешь послушать?"
 
@@ -364,8 +364,8 @@ msgstr "Сочетания клавиш"
 msgid "Sign out"
 msgstr "Выйти из аккаунта"
 
-#: src/ui/desktop/library.rs:710 src/ui/desktop/library.rs:874
-#: src/ui/desktop/library.rs:1546
+#: src/ui/desktop/library.rs:710 src/ui/desktop/library.rs:876
+#: src/ui/desktop/library.rs:1550
 msgid "Library order"
 msgstr "Порядок медиатеки"
 
@@ -393,8 +393,8 @@ msgstr "Вид сеткой"
 msgid "Hide sidebar"
 msgstr "Скрыть боковую панель"
 
-#: src/ui/desktop/library.rs:767 src/ui/desktop/library.rs:2143
-#: src/ui/desktop/library.rs:2158 src/ui/desktop/library.rs:2257
+#: src/ui/desktop/library.rs:767 src/ui/desktop/library.rs:2147
+#: src/ui/desktop/library.rs:2162 src/ui/desktop/library.rs:2261
 #: src/ui/desktop/browse.rs:14 src/ui/desktop/browse.rs:32
 msgid "Songs"
 msgstr "Треки"
@@ -407,13 +407,13 @@ msgstr "Жанры"
 msgid "Listening stats"
 msgstr "Статистика прослушивания"
 
-#: src/ui/desktop/library.rs:794 src/ui/desktop/library.rs:2035
-#: src/ui/desktop/library.rs:2161 src/ui/desktop/library.rs:2208
+#: src/ui/desktop/library.rs:794 src/ui/desktop/library.rs:2039
+#: src/ui/desktop/library.rs:2165 src/ui/desktop/library.rs:2212
 #: src/ui/desktop/library_shelf.rs:10 src/ui/desktop/library_shelf.rs:181
 msgid "Playlists"
 msgstr "Плейлисты"
 
-#: src/ui/desktop/library.rs:795 src/ui/desktop/library.rs:2341
+#: src/ui/desktop/library.rs:795 src/ui/desktop/library.rs:2345
 #: src/ui/keys.rs:47
 msgid "Favorites"
 msgstr "Избранное"
@@ -422,146 +422,146 @@ msgstr "Избранное"
 msgid "Discover"
 msgstr "Обзор"
 
-#: src/ui/desktop/library.rs:833
+#: src/ui/desktop/library.rs:835
 msgid "Library"
 msgstr "Медиатека"
 
-#: src/ui/desktop/library.rs:841 src/ui/desktop/library.rs:882
+#: src/ui/desktop/library.rs:843 src/ui/desktop/library.rs:884
 msgid "Search in Your Library"
 msgstr "Искать в медиатеке"
 
-#: src/ui/desktop/library.rs:858
+#: src/ui/desktop/library.rs:860
 msgid "Library options"
 msgstr "Параметры медиатеки"
 
-#: src/ui/desktop/library.rs:916
+#: src/ui/desktop/library.rs:918
 #, rust-format
 msgid "Show {kind}"
 msgstr "Показать {kind}"
 
-#: src/ui/desktop/library.rs:1117 src/ui/desktop/library.rs:1394
+#: src/ui/desktop/library.rs:1123 src/ui/desktop/library.rs:1400
 #: src/ui/desktop/home.rs:307 src/ui/desktop/library_shelf.rs:229
 msgid "Playlist"
 msgstr "Плейлист"
 
-#: src/ui/desktop/library.rs:1208
+#: src/ui/desktop/library.rs:1214
 msgid "No albums"
 msgstr "Нет альбомов"
 
-#: src/ui/desktop/library.rs:1209 src/ui/desktop/home.rs:137
+#: src/ui/desktop/library.rs:1215 src/ui/desktop/home.rs:137
 msgid "Albums in your Navidrome library appear here."
 msgstr "Здесь отображаются альбомы из вашей библиотеки Navidrome."
 
-#: src/ui/desktop/library.rs:1229
+#: src/ui/desktop/library.rs:1235
 msgid "View artwork"
 msgstr "Посмотреть обложку"
 
-#: src/ui/desktop/library.rs:1278 src/ui/desktop/library.rs:1681
+#: src/ui/desktop/library.rs:1284 src/ui/desktop/library.rs:1685
 #: src/ui/desktop/transport.rs:277
 msgid "Pause"
 msgstr "Пауза"
 
-#: src/ui/desktop/library.rs:1336 src/ui/desktop/library.rs:1399
-#: src/ui/desktop/library.rs:1738 src/ui/desktop/library.rs:2193
+#: src/ui/desktop/library.rs:1342 src/ui/desktop/library.rs:1405
+#: src/ui/desktop/library.rs:1742 src/ui/desktop/library.rs:2197
 #: src/ui/desktop/home.rs:217 src/ui/desktop/queue.rs:324
 msgid "More"
 msgstr "Ещё"
 
-#: src/ui/desktop/library.rs:1414 src/ui/desktop/queue.rs:104
+#: src/ui/desktop/library.rs:1420 src/ui/desktop/queue.rs:104
 msgid "Nothing here yet."
 msgstr "Здесь пока ничего нет."
 
-#: src/ui/desktop/library.rs:1490
+#: src/ui/desktop/library.rs:1494
 msgctxt "column heading"
 msgid "TITLE"
 msgstr "НАЗВАНИЕ"
 
-#: src/ui/desktop/library.rs:1548
+#: src/ui/desktop/library.rs:1552
 msgid "Sort by playlist order"
 msgstr "Сортировать в порядке плейлиста"
 
-#: src/ui/desktop/library.rs:1555
+#: src/ui/desktop/library.rs:1559
 #, rust-format
 msgid "Sort by {column}"
 msgstr "Сортировка: {column}"
 
-#: src/ui/desktop/library.rs:1562
+#: src/ui/desktop/library.rs:1566
 msgid "Sort by duration"
 msgstr "Сортировать по длительности"
 
-#: src/ui/desktop/library.rs:2037 src/ui/desktop/playlists.rs:20
+#: src/ui/desktop/library.rs:2041 src/ui/desktop/playlists.rs:20
 msgid "Create playlist"
 msgstr "Создать плейлист"
 
-#: src/ui/desktop/library.rs:2047 src/ui/desktop/library.rs:2352
+#: src/ui/desktop/library.rs:2051 src/ui/desktop/library.rs:2356
 #: src/ui/desktop/home.rs:233 src/ui/desktop/browse.rs:23
 #: src/ui/desktop/albums.rs:65 src/ui/desktop/stats.rs:22
 msgid "Refresh"
 msgstr "Обновить"
 
-#: src/ui/desktop/library.rs:2065 src/ui/desktop/library_shelf.rs:188
+#: src/ui/desktop/library.rs:2069 src/ui/desktop/library_shelf.rs:188
 msgid "No playlists"
 msgstr "Нет плейлистов"
 
-#: src/ui/desktop/library.rs:2066
+#: src/ui/desktop/library.rs:2070
 msgid "Playlists available on your server appear here."
 msgstr "Здесь появятся плейлисты, доступные на вашем сервере."
 
-#: src/ui/desktop/library.rs:2080
+#: src/ui/desktop/library.rs:2084
 msgid "Search"
 msgstr "Поиск"
 
-#: src/ui/desktop/library.rs:2089
+#: src/ui/desktop/library.rs:2093
 msgid "Recent searches"
 msgstr "Недавние запросы"
 
-#: src/ui/desktop/library.rs:2099 src/ui/desktop/downloads.rs:58
+#: src/ui/desktop/library.rs:2103 src/ui/desktop/downloads.rs:58
 msgid "Remove"
 msgstr "Удалить"
 
-#: src/ui/desktop/library.rs:2145 src/ui/desktop/library.rs:2160
-#: src/ui/desktop/library.rs:2269
+#: src/ui/desktop/library.rs:2149 src/ui/desktop/library.rs:2164
+#: src/ui/desktop/library.rs:2273
 msgid "Artists"
 msgstr "Исполнители"
 
-#: src/ui/desktop/library.rs:2219
+#: src/ui/desktop/library.rs:2223
 #, rust-format
 msgid "No results for “{query}”"
 msgstr "Ничего не найдено по запросу «{query}»"
 
-#: src/ui/desktop/library.rs:2221
+#: src/ui/desktop/library.rs:2225
 msgid "Check the spelling, or try fewer words."
 msgstr "Проверь написание или попробуй меньше слов."
 
-#: src/ui/desktop/library.rs:2258
+#: src/ui/desktop/library.rs:2262
 msgid "Songs you favorite appear here."
 msgstr "Здесь появятся ваши любимые треки."
 
-#: src/ui/desktop/library.rs:2264
+#: src/ui/desktop/library.rs:2268
 msgid "Albums you favorite appear here."
 msgstr "Здесь появятся ваши любимые альбомы."
 
-#: src/ui/desktop/library.rs:2270
+#: src/ui/desktop/library.rs:2274
 msgid "Artists you favorite appear here."
 msgstr "Здесь появятся ваши любимые исполнители."
 
-#: src/ui/desktop/library.rs:2283 src/ui/desktop/home.rs:123
+#: src/ui/desktop/library.rs:2287 src/ui/desktop/home.rs:123
 msgid "See all"
 msgstr "Показать все"
 
-#: src/ui/desktop/library.rs:2342
+#: src/ui/desktop/library.rs:2346
 msgid "Favorite Songs"
 msgstr "Избранные треки"
 
-#: src/ui/desktop/library.rs:2343
+#: src/ui/desktop/library.rs:2347
 msgid "Favorite Albums"
 msgstr "Избранные альбомы"
 
-#: src/ui/desktop/library.rs:2344
+#: src/ui/desktop/library.rs:2348
 msgid "Favorite Artists"
 msgstr "Избранные исполнители"
 
-#: src/ui/desktop/library.rs:2384
+#: src/ui/desktop/library.rs:2388
 #, rust-format
 msgid "Could not update Favorites for {name}. {error}"
 msgstr "Не удалось обновить избранное для «{name}». {error}"
@@ -710,7 +710,7 @@ msgstr "Продолжать случайными треками из медиа
 msgid "Finding a library song…"
 msgstr "Поиск трека в медиатеке…"
 
-#: src/ui/desktop/queue.rs:98 src/ui/desktop/transport.rs:214
+#: src/ui/desktop/queue.rs:98 src/ui/desktop/transport.rs:216
 msgid "Now playing"
 msgstr "Сейчас играет"
 
@@ -922,7 +922,7 @@ msgstr "Цвет из обложки"
 msgid "Use the current cover's colour on pages and the player bar."
 msgstr "Цвет текущей обложки на страницах и в панели плеера."
 
-#: src/ui/desktop/preferences.rs:537 src/ui/desktop/transport.rs:474
+#: src/ui/desktop/preferences.rs:537
 msgid "Player bar visualizer"
 msgstr "Визуализатор в панели плеера"
 
@@ -1040,19 +1040,19 @@ msgstr "Нет настроек по запросу «{query}»"
 msgid "Try fewer words, or check the spelling."
 msgstr "Попробуй меньше слов или проверь написание."
 
-#: src/ui/desktop/transport.rs:136
+#: src/ui/desktop/transport.rs:138
 msgid "Shuffle"
 msgstr "Перемешать"
 
-#: src/ui/desktop/transport.rs:159
+#: src/ui/desktop/transport.rs:161
 msgid "Repeat off"
 msgstr "Повтор выключен"
 
-#: src/ui/desktop/transport.rs:160
+#: src/ui/desktop/transport.rs:162
 msgid "Repeat all"
 msgstr "Повторять всё"
 
-#: src/ui/desktop/transport.rs:161
+#: src/ui/desktop/transport.rs:163
 msgid "Repeat one"
 msgstr "Повторять одну песню"
 
@@ -1083,10 +1083,6 @@ msgstr "Выключить звук"
 #: src/ui/desktop/transport.rs:427
 msgid "Volume (%)"
 msgstr "Громкость (%)"
-
-#: src/ui/desktop/transport.rs:475
-msgid "Click to change the visualizer"
-msgstr "Нажмите, чтобы сменить визуализатор"
 
 #: src/ui/keys.rs:12
 msgctxt "key"

@@ -278,7 +278,6 @@ impl App {
             | UiAction::ToggleSidebar
             | UiAction::SetLibraryGrid(_)
             | UiAction::ArrangeLibrary { .. }
-            | UiAction::CyclePlayerBarVis
             | UiAction::ToggleEq
             | UiAction::SetEqBand(..)
             | UiAction::SetEqPreamp(_)
