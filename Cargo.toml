@@ -136,9 +136,12 @@ panic = "abort"
 
 # Audio decoding and native layout are too slow at opt-level 0 to
 # audition the app in development. Keep every dependency optimized while the
-# application crate itself stays incremental.
+# application crate itself stays incremental. Dependencies keep line tables
+# only: backtraces still name their files and lines, while full debug info
+# for optimized code mostly bloated the build directory and slowed linking.
 [profile.dev.package."*"]
 opt-level = 2
+debug = "line-tables-only"
 
 [patch.crates-io]
 # Rune builds against its own patched copies of these crates in `vendor/`:
