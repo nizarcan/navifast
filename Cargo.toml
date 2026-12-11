@@ -26,7 +26,9 @@ path = "src/main.rs"
 [dependencies]
 # Native window, renderer and accessible controls for the Navidrome presentation.
 # Rune's native file chooser provides local PNG export on all three platforms.
-rune = { git = "https://github.com/anomalyco/rune", rev = "0b89a5cd98222242364286754a95738f72c27b42", default-features = false, features = ["accessibility", "metal-backend", "dbus", "svg", "native-file-dialog"] }
+# `x11` and `wayland-csd-frame` keep the X11 backend and the titleless Adwaita
+# frame on Wayland, which Rune built unconditionally before they were features.
+rune = { git = "https://github.com/anomalyco/rune", rev = "d3613d4cc166ba6753a76b26169d6ca7b0d1ceda", default-features = false, features = ["accessibility", "metal-backend", "dbus", "svg", "native-file-dialog", "x11", "wayland-csd-frame"] }
 # Use Rune's existing GPU device for the dithered native backdrop.
 wgpu = { version = "~30.0.1", default-features = false, features = ["wgsl"] }
 anyhow = "1"
@@ -143,11 +145,8 @@ opt-level = 2
 # platform fixes and performance work not in their published releases. A
 # dependency's `[patch]` does not reach the app that depends on it, so repeat
 # them here, at the same revision as `rune` above.
-winit = { git = "https://github.com/anomalyco/rune", rev = "0b89a5cd98222242364286754a95738f72c27b42" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "0b89a5cd98222242364286754a95738f72c27b42" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "0b89a5cd98222242364286754a95738f72c27b42" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "0b89a5cd98222242364286754a95738f72c27b42" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "0b89a5cd98222242364286754a95738f72c27b42" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "0b89a5cd98222242364286754a95738f72c27b42" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "0b89a5cd98222242364286754a95738f72c27b42" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "0b89a5cd98222242364286754a95738f72c27b42" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "d3613d4cc166ba6753a76b26169d6ca7b0d1ceda" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "d3613d4cc166ba6753a76b26169d6ca7b0d1ceda" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "d3613d4cc166ba6753a76b26169d6ca7b0d1ceda" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "d3613d4cc166ba6753a76b26169d6ca7b0d1ceda" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "d3613d4cc166ba6753a76b26169d6ca7b0d1ceda" }

@@ -119,7 +119,7 @@
                 pname = "navifast";
                 version = (pkgs.lib.importTOML ./Cargo.toml).package.version;
                 src = self;
-                hash = "sha256-eMufxKYZOyfjC/w2yScjZYYwlfzHPsO9u0wpXXuPvbg=";
+                hash = "sha256-zvi/w4Bs7cgPliN0vm3afqmr4t+HjEq1xz50R+pgZMw=";
               };
               nativeBuildInputs =
                 with pkgs;

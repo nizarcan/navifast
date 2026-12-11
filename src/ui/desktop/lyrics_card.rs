@@ -169,7 +169,7 @@ pub(super) fn selection(v: &Paint<'_>) -> El {
                             .min_w(0.)
                             .wrap(),
                     )
-                    .on_press_tx(move |s: &mut State, _| s.select_lyric_line(index))
+                    .on_press(move |s: &mut State, _: &mut rune::Tx| s.select_lyric_line(index))
             },
         );
     let mut body = col()

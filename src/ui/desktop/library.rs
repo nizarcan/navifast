@@ -583,7 +583,7 @@ fn topbar(v: &Paint<'_>) -> El {
             .focusable(true)
             .disabled(!enabled)
             .child(v.icon(icon, 20., if enabled { v.p.secondary } else { v.p.dim }))
-            .on_press_tx(move |s: &mut State, tx| s.dispatch(action.clone(), tx))
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| s.dispatch(action.clone(), tx))
     };
     bar = bar
         .child(navigation(
@@ -672,7 +672,7 @@ fn topbar(v: &Paint<'_>) -> El {
                             v.p.on_accent,
                         )),
                 )
-                .on_press_tx(|s: &mut State, _| s.menu = Some("account")),
+                .on_press(|s: &mut State, _: &mut rune::Tx| s.menu = Some("account")),
         )
 }
 fn account_menu(v: &Paint<'_>) -> El {
@@ -816,7 +816,9 @@ fn sidebar(v: &Paint<'_>, width: f32) -> El {
                 .hover(color(v.p.surface_hover))
                 .child(v.icon(icon, 22., ink))
                 .child(label(v.tr(name), 15., 650., ink))
-                .on_press_tx(move |s: &mut State, tx| s.dispatch(Action::Open(page.clone()), tx)),
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                    s.dispatch(Action::Open(page.clone()), tx)
+                }),
         );
     }
     side = side
@@ -922,7 +924,9 @@ fn sidebar(v: &Paint<'_>, width: f32) -> El {
                             .min_w(0.)
                             .truncate(),
                     )
-                    .on_press_tx(|s: &mut State, tx| s.dispatch(Action::CycleLibraryContent, tx)),
+                    .on_press(|s: &mut State, tx: &mut rune::Tx| {
+                        s.dispatch(Action::CycleLibraryContent, tx)
+                    }),
             )
             .child(
                 row()
@@ -944,7 +948,7 @@ fn sidebar(v: &Paint<'_>, width: f32) -> El {
                             .truncate(),
                     )
                     .child(v.icon(Icon::ChevronDown, 13., v.p.secondary))
-                    .on_press_tx(|s: &mut State, _| s.menu = Some("sort")),
+                    .on_press(|s: &mut State, _: &mut rune::Tx| s.menu = Some("sort")),
             ),
     );
     let list = library_shelf::list(v, width);
@@ -1055,7 +1059,7 @@ fn card_play_action(v: &Paint<'_>, key: String, action: Action) -> El {
         .hover(color(v.p.accent_hover))
         .child(v.icon(Icon::PlayFilled, 22., v.p.on_accent))
         .group_opacity(0., 1.)
-        .on_press_tx(move |s: &mut State, tx| s.dispatch(action.clone(), tx))
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| s.dispatch(action.clone(), tx))
 }
 pub(super) fn collection_card(
     v: &Paint<'_>,
@@ -1093,7 +1097,9 @@ pub(super) fn collection_card(
         )
         .child(label(name, 14., 600., v.p.text).mt(8.).truncate())
         .child(byline)
-        .on_press_tx(move |s: &mut State, tx| s.dispatch(Action::Open(page.clone()), tx))
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+            s.dispatch(Action::Open(page.clone()), tx)
+        })
 }
 pub(super) fn album_card(v: &Paint<'_>, a: &Album) -> El {
     let tile = collection_card(
@@ -1423,11 +1429,9 @@ pub(super) fn credit(v: &Paint<'_>, name: &str, id: Option<&str>) -> El {
     let title = label(name, 14., 500., v.p.secondary).truncate();
     if let Some(id) = id {
         let page = Page::Artist(navidrome::encode(id));
-        title
-            .role("button")
-            .focusable(true)
-            .label(name)
-            .on_press_tx(move |s: &mut State, tx| s.dispatch(Action::Open(page.clone()), tx))
+        title.role("button").focusable(true).label(name).on_press(
+            move |s: &mut State, tx: &mut rune::Tx| s.dispatch(Action::Open(page.clone()), tx),
+        )
     } else {
         title
     }
@@ -1513,7 +1517,7 @@ fn collection_columns(v: &Paint<'_>) -> El {
             .focusable(true)
             .label(name)
             .child(content)
-            .on_press_tx(move |s: &mut State, tx| {
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                 s.sort_collection(column);
                 tx.instant();
             });
@@ -1682,9 +1686,9 @@ pub(super) fn songs(v: &Paint<'_>) -> El {
                 } else {
                     mark("Play")
                 }))
-                .on_press_tx({
+                .on_press({
                     let key = key.clone();
-                    move |s: &mut State, tx| {
+                    move |s: &mut State, tx: &mut rune::Tx| {
                         if playing {
                             s.app.apply(Service::Toggle);
                         } else if let Some(i) = s.table.index(&key) {
@@ -1821,9 +1825,9 @@ pub(super) fn songs(v: &Paint<'_>) -> El {
                         });
                     }
                 })
-                .on_press_tx({
+                .on_press({
                     let key = key.clone();
-                    move |s: &mut State, tx| {
+                    move |s: &mut State, tx: &mut rune::Tx| {
                         if let Some(i) = s.table.index(&key) {
                             let pick = if tx.mods().shift {
                                 crate::model::RowPick::Range
@@ -1836,7 +1840,7 @@ pub(super) fn songs(v: &Paint<'_>) -> El {
                         }
                     }
                 })
-                .on_double_press_tx(move |s: &mut State, tx| {
+                .on_double_press(move |s: &mut State, tx: &mut rune::Tx| {
                     if let Some(i) = s.table.index(&key) {
                         open_song(s, i, tx)
                     }
@@ -1919,7 +1923,7 @@ pub(super) fn retry(v: &Paint<'_>, error: &str, action: Action) -> El {
                 .hover(color(v.p.surface_hover))
                 .child(v.icon(Icon::Refresh, 14., v.p.secondary))
                 .child(label(name, 13., 600., v.p.text))
-                .on_press_tx(move |s: &mut State, tx| s.dispatch(action.clone(), tx)),
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| s.dispatch(action.clone(), tx)),
         )
 }
 fn failed<T>(state: &Loadable<T>) -> Option<&str> {
@@ -2104,7 +2108,7 @@ fn search(v: &Paint<'_>) -> El {
                         .absolute(3., 3.)
                         .group_opacity(0., 1.),
                 )
-                .on_press_tx(move |s: &mut State, tx| {
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                     s.dispatch(Action::ForgetSearch(forget.clone()), tx)
                 });
             terms = terms.child(
@@ -2124,7 +2128,7 @@ fn search(v: &Paint<'_>) -> El {
                     .focusable(true)
                     .child(remove)
                     .child(label(term, 13., 500., v.p.text))
-                    .on_press_tx(move |s: &mut State, tx| {
+                    .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                         s.query.replace_text(&query);
                         s.dispatch(Action::Search(query.clone()), tx);
                     }),
@@ -2176,7 +2180,7 @@ fn search(v: &Paint<'_>) -> El {
             .w_full()
             .items_center()
             .gap(8.)
-            .child(hit_row.on_press_tx(move |s: &mut State, tx| {
+            .child(hit_row.on_press(move |s: &mut State, tx: &mut rune::Tx| {
                 s.dispatch(Action::NavidromeSearch(Search::Activate(hit)), tx)
             }));
         if let Some((kind, id)) = s.catalogue.get().and_then(|c| match hit {
@@ -2459,7 +2463,7 @@ fn favorite_row(v: &Paint<'_>, kind: FavoriteKind, start: usize, cols: usize, li
             .child(art)
             .child(label(name, 14., 600., v.p.text).mt(10.).truncate())
             .child(subtitle)
-            .on_press_tx(move |s: &mut State, tx| s.dispatch(action.clone(), tx));
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| s.dispatch(action.clone(), tx));
         band = band.child(favorite_context(tile, kind, id));
     }
     band

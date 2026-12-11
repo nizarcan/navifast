@@ -41,7 +41,7 @@ impl Compositor<State> for Spectrum {
         // While this frame is still current Rune can rest. At the analyser's
         // deadline, its timer asks the compositor for the next sampled frame.
         self.next_frame = s.spectrum_deadline();
-        let p = s.palette(f.rt.env.system_dark);
+        let p = s.palette(f.rt.env().system_dark);
         let tint = s.playing_tint(p).unwrap_or(p.accent);
         let palette = crate::ui::player_bar::vis_colours(tint, p.dark);
         let scale = slot.params[3];

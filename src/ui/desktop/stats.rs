@@ -169,7 +169,7 @@ fn ranked(v: &Paint<'_>, kind: usize, index: usize, entry: &Entry) -> El {
             .role("button")
             .label(format!("{}, {}", entry.name, entry.plays))
             .focusable(true)
-            .on_press_tx(move |s: &mut State, tx| {
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                 if kind == 0 {
                     s.open_stats_song(target.clone(), id.clone(), tx);
                 } else {

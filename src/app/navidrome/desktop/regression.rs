@@ -2550,7 +2550,7 @@ fn tracklist_styles_choose_cover_rows_and_leave_album_pages_plain() {
         .expect("an artwork row draws its cover");
     assert_eq!(cover[2], crate::theme::TRACK_COVER_SIZE);
     assert_eq!(row_rect(&playlist, &key)[3], crate::theme::ROW_HEIGHT);
-    let scale = playlist.env.scale;
+    let scale = playlist.env().scale;
     let [x, y, w, h] = cover.map(|value| value * scale);
     assert!(
         playlist.instances.iter().any(|image| {

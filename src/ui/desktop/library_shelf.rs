@@ -268,7 +268,7 @@ pub(super) fn list(v: &Paint<'_>, width: f32) -> El {
                         .label(data.name)
                         .focusable(true)
                         .hover(color(p.surface_hover))
-                        .on_press_tx(move |s: &mut State, tx| {
+                        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                             s.dispatch(Action::Open(page.clone()), tx)
                         }),
                 );

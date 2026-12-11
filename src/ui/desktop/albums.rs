@@ -53,7 +53,7 @@ pub(super) fn heading(v: &Paint<'_>) -> El {
                     .focusable(true)
                     .child(v.icon(Icon::ChevronDown, 14., v.p.secondary))
                     .child(label(title, 13., 600., v.p.text))
-                    .on_press_tx(|s: &mut State, _| {
+                    .on_press(|s: &mut State, _: &mut rune::Tx| {
                         s.menu = if s.menu == Some("album-order") {
                             None
                         } else {

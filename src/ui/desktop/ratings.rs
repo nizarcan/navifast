@@ -34,7 +34,7 @@ pub(super) fn menu(v: &Paint<'_>, uri: &str) -> El {
                     600.,
                     if selected { v.p.on_accent } else { v.p.text },
                 ))
-                .on_press_tx(move |s: &mut State, tx| {
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                     s.dispatch(
                         Action::Rating(Rating::Set {
                             uri: uri.clone(),

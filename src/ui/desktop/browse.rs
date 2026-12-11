@@ -167,7 +167,7 @@ pub(super) fn page(v: &Paint<'_>) -> El {
                                 )),
                         )
                         .child(v.icon(Icon::ChevronRight, 16., p.secondary))
-                        .on_press_tx(move |s: &mut State, tx| {
+                        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                             s.dispatch(Action::Open(page.clone()), tx)
                         });
                 }

@@ -98,7 +98,7 @@ fn tile(v: &Paint<'_>, album: &Album, side: f32, appearance: bool) -> El {
         .child(v.cover(album.cover_art.as_deref(), CoverSize::Sleeve, side, 5.))
         .child(label(&album.name, 15., 600., v.p.text).mt(5.).max_lines(2))
         .child(label(meta.join("  ·  "), 12.5, 400., v.p.secondary).truncate())
-        .on_press_tx(move |s: &mut State, tx| {
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
             s.dispatch(Action::Open(Page::Album(id.clone())), tx)
         });
     library::favorite_context(tile, FavoriteKind::Album, &album.id)
@@ -437,12 +437,11 @@ pub(super) fn show(v: &Paint<'_>, name: &str, albums: &[Album], portrait: Option
             if let Some(id) = &a.id {
                 let page = Page::Artist(navidrome::encode(id));
                 library::favorite_context(
-                    tile.role("button")
-                        .focusable(true)
-                        .label(&a.name)
-                        .on_press_tx(move |s: &mut State, tx| {
+                    tile.role("button").focusable(true).label(&a.name).on_press(
+                        move |s: &mut State, tx: &mut rune::Tx| {
                             s.dispatch(Action::Open(page.clone()), tx)
-                        }),
+                        },
+                    ),
                     FavoriteKind::Artist,
                     id,
                 )

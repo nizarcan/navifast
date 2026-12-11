@@ -94,7 +94,9 @@ pub(super) fn artwork(v: &Paint<'_>, edge: f32, expanded: bool) -> El {
             .role("button")
             .label(&album.name)
             .focusable(true)
-            .on_press_tx(move |s: &mut State, tx| s.dispatch(Action::Open(page.clone()), tx));
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                s.dispatch(Action::Open(page.clone()), tx)
+            });
     }
     let mut art = el().size(edge, edge).hover_group().child(sleeve);
     if a.playing_cover().is_some()
@@ -122,7 +124,7 @@ pub(super) fn artwork(v: &Paint<'_>, edge: f32, expanded: bool) -> El {
             .focusable(true)
             .group_opacity(0., 1.)
             .child(v.icon(icon, diameter - 6., v.p.text))
-            .on_press_tx(move |s: &mut State, tx| {
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                 s.app.presentation.settings.art_expanded = !expanded;
                 s.dispatch(Action::SettingsChanged, tx);
             }),
@@ -203,7 +205,7 @@ pub(super) fn player(v: &Paint<'_>) -> El {
                 .role("button")
                 .focusable(true)
                 .label(&t.title)
-                .on_press_tx(move |s: &mut State, tx| {
+                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                     s.dispatch(Action::Open(Page::Album(id.clone())), tx)
                 });
         }
@@ -473,7 +475,7 @@ pub(super) fn player(v: &Paint<'_>) -> El {
         .role("button")
         .label(v.tr(mark("Player bar visualizer")))
         .help(v.tr(mark("Click to change the visualizer")))
-        .on_press_tx(|s: &mut State, tx| s.dispatch(Action::CyclePlayerBarVis, tx))
+        .on_press(|s: &mut State, tx: &mut rune::Tx| s.dispatch(Action::CyclePlayerBarVis, tx))
         .on_layout(|s: &mut State, r| s.plot_width = r[2]);
     match a.presentation.settings.player_bar_vis {
         PlayerBarVis::Spectrum => {

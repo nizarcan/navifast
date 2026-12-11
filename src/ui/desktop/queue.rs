@@ -271,7 +271,7 @@ fn track(v: &Paint<'_>, entry: &Entry, current: bool) -> El {
             .focusable(true)
             .label(v.tr(mark("Play")))
             .key(format!("queue-play-{id}"))
-            .on_press_tx(move |s: &mut State, tx| {
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                 s.dispatch(Action::Queue(QueueAction::Play(id)), tx)
             });
     }
@@ -332,7 +332,7 @@ fn track(v: &Paint<'_>, entry: &Entry, current: bool) -> El {
             .on_press(move |s: &mut State| {
                 s.queue_selected = Some(id);
             })
-            .on_double_press_tx(move |s: &mut State, tx| {
+            .on_double_press(move |s: &mut State, tx: &mut rune::Tx| {
                 s.dispatch(Action::Queue(QueueAction::Play(id)), tx)
             })
             .on_secondary_press(move |s: &mut State, _, _| {

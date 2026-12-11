@@ -762,7 +762,7 @@ fn eq_slider(v: &Paint<'_>, index: usize, name: &str, value: f32) -> El {
                 .range_step(0.1)
                 .on_step(move |s, dir, _| apply(s, (value + dir as f32 * 0.1).clamp(-range, range)))
                 .on_step_limit(move |s, end, _| apply(s, if end { range } else { -range }))
-                .on_double_press(move |s| apply(s, 0.))
+                .on_double_press(move |s: &mut State| apply(s, 0.))
                 .on_drag(move |s, d, _| {
                     if !d.cancelled() {
                         let db = ((d.h - 10. - d.y) / (d.h - 20.).max(1.) * 2. * range - range)

@@ -232,7 +232,7 @@ fn line(v: &Paint<'_>, index: usize) -> El {
             .role("button")
             .focusable(true)
             .label(line.text.clone())
-            .on_press_tx(move |s: &mut State, tx| {
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                 s.app.apply(navidrome::Action::Seek(at as f64 / 1000.));
                 s.follow_lyrics(tx);
             });

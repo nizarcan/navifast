@@ -225,7 +225,7 @@ impl Paint<'_> {
             .label(name)
             .focusable(true)
             .child(self.icon(icon, size, ink))
-            .on_press_tx(action)
+            .on_press(action)
     }
     fn button(
         &self,
@@ -260,7 +260,7 @@ impl Paint<'_> {
                     self.p.text
                 },
             ))
-            .on_press_tx(action)
+            .on_press(action)
     }
     fn cover(&self, id: Option<&str>, size: CoverSize, edge: f32, radius: f32) -> El {
         let mut tile = el()
@@ -335,7 +335,7 @@ impl Paint<'_> {
                 |icon| self.icon(icon, 16., self.p.secondary),
             ))
             .child(label(name, 13.5, 400., self.p.text))
-            .on_press_tx(action)
+            .on_press(action)
     }
     fn menu(&self, trigger: &'static str) -> El {
         col()

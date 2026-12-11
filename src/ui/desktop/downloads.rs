@@ -191,7 +191,7 @@ pub(super) fn page(v: &Paint<'_>) -> El {
                                     .child(label(&selection.title, 14., 600., p.text).truncate())
                                     .child(label(status, 12.5, 400., p.secondary).wrap()),
                             )
-                            .on_press_tx(move |s: &mut State, tx| {
+                            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                                 s.dispatch(Action::Open(page.clone()), tx)
                             }),
                     )

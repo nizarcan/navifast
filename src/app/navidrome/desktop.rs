@@ -1179,11 +1179,12 @@ pub fn run(mut launch: Launch, prepare: impl FnOnce(&crate::paths::AppDirs)) -> 
     let native_window = std::rc::Rc::new(RefCell::new(None));
     let observe = native_window.clone();
     let app = app
-        .window_options(rune::WindowOptions {
-            position,
-            min_size: demo_bounds,
-            max_size: demo_bounds,
-            ..Default::default()
+        .window_options({
+            let mut options = rune::WindowOptions::default();
+            options.position = position;
+            options.min_size = demo_bounds;
+            options.max_size = demo_bounds;
+            options
         })
         .on_window(move |handle| {
             window_mode.restore(handle);

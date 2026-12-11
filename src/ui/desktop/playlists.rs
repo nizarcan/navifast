@@ -145,8 +145,8 @@ pub(super) fn editor(v: &Paint<'_>) -> El {
                                     p.secondary,
                                 ));
                             }
-                            item.disabled(!writable || busy).on_press_tx(
-                                move |s: &mut State, tx| {
+                            item.disabled(!writable || busy).on_press(
+                                move |s: &mut State, tx: &mut rune::Tx| {
                                     s.dispatch(Action::EditPlaylists(Edit::Toggle(id.clone())), tx)
                                 },
                             )

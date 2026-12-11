@@ -32,9 +32,10 @@ These instructions add implementation constraints for coding agents.
   contribute the fix upstream. Use the fork until a release includes the fix;
   do not copy dependency source into this repository.
 - Navifast patches winit and Rune's other vendored crates (wgpu-hal, naga,
-  sctk-adwaita, parley_engine and the AccessKit adapters) from the same pinned
-  Rune revision. Keep platform behavior intact when updating them, and do not
-  add a competing frame-pacing policy.
+  sctk-adwaita and parley_engine) from the same pinned Rune revision. Rune
+  depends on its patched AccessKit adapters by path, so they need no patch here.
+  Keep platform behavior intact when updating them, and do not add a competing
+  frame-pacing policy.
 - Pass logical text to Rune; never reorder strings before text layout.
 
 Read `docs/_reference/how-it-connects.md` before changing authentication,

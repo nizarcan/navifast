@@ -336,7 +336,7 @@ fn intro(v: &Paint<'_>) -> El {
                             .child(label(&entry.name, 14., 600., v.p.text).truncate())
                             .child(label(by, 12.5, 400., v.p.secondary).truncate()),
                     )
-                    .on_press_tx(move |s: &mut State, tx| {
+                    .on_press(move |s: &mut State, tx: &mut rune::Tx| {
                         s.dispatch(Action::Open(page.clone()), tx)
                     }),
             );
