@@ -555,3 +555,94 @@ async fn a_storage_failure_blocks_network_until_a_successful_retry() {
     task.await.unwrap();
     assert_eq!(count.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn abandoning_a_listen_leaves_backed_off_changes_waiting() {
+    let mut journal = Journal::new("a".repeat(64));
+    journal.enqueue(rating(4)).unwrap();
+    journal.enqueue(listen(1)).unwrap();
+    let key = rating(4).key();
+    for _ in 0..4 {
+        let serial = journal.pending[&key].serial;
+        journal.finish(&key, serial, Err(RequestError::Unsent("offline".into())));
+    }
+    assert!(matches!(journal.pending[&key].status, Status::Waiting(_)));
+    let listen = listen(1).key();
+    let serial = journal.pending[&listen].serial;
+    journal.pending.get_mut(&listen).unwrap().status = Status::Sending;
+    journal.abandon(&listen, serial);
+    assert!(matches!(journal.pending[&key].status, Status::Waiting(_)));
+    assert_eq!(journal.pending[&key].attempts, 4);
+    let Status::Uncertain(message) = &journal.pending[&listen].status else {
+        panic!("{:?}", journal.pending[&listen].status);
+    };
+    assert!(message.starts_with("Scrobbling was turned off"));
+}
+
+#[tokio::test]
+async fn turning_scrobbling_off_mid_send_records_uncertainty_without_resending() {
+    let f = Fixture::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (seen, held) = (calls.clone(), release.clone());
+    let server = Server::spawn(move |request| {
+        if request.contains("scrobble") {
+            seen.fetch_add(1, Ordering::SeqCst);
+            let start = std::time::Instant::now();
+            while !held.load(Ordering::SeqCst) && start.elapsed().as_secs() < 8 {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+        json(serde_json::json!({"status":"ok"}))
+    });
+    let client = Client::new(&server.url, "listener", "dummy".into(), &ProxyConfig::Off).unwrap();
+    let (tx, task, mut events) = actor();
+    let open = |client| worker::Action::Open {
+        root: f.0.clone(),
+        client,
+        scrobbling: true,
+    };
+    send(&tx, 1, open(client));
+    until(&mut events, 1, |j| j.pending.is_empty()).await;
+    send(&tx, 1, worker::Action::Enqueue(listen(1)));
+    until(&mut events, 1, |j| {
+        j.pending
+            .get(&listen(1).key())
+            .is_some_and(|e| e.status == Status::Sending)
+    })
+    .await;
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        while calls.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the listen reaches the server");
+    send(&tx, 1, worker::Action::Scrobbling(false));
+    let journal = until(&mut events, 1, |j| {
+        j.pending
+            .get(&listen(1).key())
+            .is_some_and(|e| matches!(e.status, Status::Uncertain(_)))
+    })
+    .await;
+    let Status::Uncertain(message) = &journal.pending[&listen(1).key()].status else {
+        unreachable!()
+    };
+    assert!(message.starts_with("Scrobbling was turned off"));
+    release.store(true, Ordering::SeqCst);
+    send(&tx, 1, worker::Action::Scrobbling(true));
+    send(&tx, 1, worker::Action::Retry(None));
+    until(&mut events, 1, |j| {
+        j.pending
+            .get(&listen(1).key())
+            .is_some_and(|e| matches!(e.status, Status::Uncertain(_)))
+    })
+    .await;
+    drop(tx);
+    task.await.unwrap();
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "the listen is never resent"
+    );
+}

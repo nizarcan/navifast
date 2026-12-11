@@ -142,6 +142,20 @@ impl Journal {
             }
         }
     }
+    /// Scrobbling was turned off while this listen was sending. It may have
+    /// arrived, so it is never sent again. Other entries keep their state.
+    fn abandon(&mut self, key: &str, serial: u64) {
+        if let Some(entry) = self
+            .pending
+            .get_mut(key)
+            .filter(|e| e.serial == serial && e.status == Status::Sending)
+        {
+            entry.status = Status::Uncertain(
+                "Scrobbling was turned off before this listen was confirmed. It will not be sent again."
+                    .into(),
+            );
+        }
+    }
     fn finish(&mut self, key: &str, serial: u64, result: Result<(), RequestError>) -> bool {
         let Some(entry) = self.pending.get_mut(key).filter(|e| e.serial == serial) else {
             return false;

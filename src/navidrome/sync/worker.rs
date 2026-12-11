@@ -245,8 +245,13 @@ impl Worker {
                 {
                     let job = self.job.take().unwrap();
                     job.task.abort();
-                    let _ = job.task.await;
-                    self.journal.recover();
+                    match job.task.await {
+                        // The reply arrived before the cancellation.
+                        Ok(result) => {
+                            self.journal.finish(&job.key, job.serial, result);
+                        }
+                        Err(_) => self.journal.abandon(&job.key, job.serial),
+                    }
                 }
             }
             Action::Open { .. } | Action::Close => unreachable!(),
