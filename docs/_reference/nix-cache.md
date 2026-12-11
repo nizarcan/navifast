@@ -16,8 +16,10 @@ not a public Nix substituter.
    put it in an issue, configuration file, or public documentation.
 3. Set the repository variable `CACHIX_CACHE` to the cache's name. Leaving
    this variable unset keeps the existing CI build and cache behavior.
-4. Push a checked change to `main`. After `nix build .#default` succeeds,
-   the Nix CI job publishes the result and its dependency closure. A configured
+4. Push a checked change to `main` that touches the package inputs, such as a
+   version bump. The Nix workflow runs only for those (see
+   `.github/workflows/nix.yml`). After `nix build .#default` succeeds, it
+   publishes the result and its dependency closure. A configured
    cache without its upload token fails publication instead of claiming success.
 5. Verify the uploaded package can be substituted on a separate Nix machine.
    Then replace the pending notice here and in the README with the actual

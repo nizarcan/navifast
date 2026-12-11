@@ -195,7 +195,9 @@ guides use `jekyll-redirect-from` to preserve their old URLs.
 
 When changing `Cargo.lock` or `flake.nix`, also verify `nix build .#default`
 on a Nix host or wait for the Nix CI job. A package-version-only lockfile
-change can change the vendor hash. Releases must wait for all required CI
+change can change the vendor hash. The Nix job runs when the package's inputs
+change (the manifests, toolchain pin, flake and installed packaging files),
+weekly, and on demand from the Actions tab; the test jobs cover other changes. Releases must wait for all required CI
 jobs on the version commit before the tag is pushed.
 
 By contributing, you agree that your contribution is licensed under the
