@@ -4,6 +4,8 @@ use std::{collections::VecDeque, sync::Arc};
 
 use super::api::Song;
 use rand::seq::SliceRandom;
+#[cfg(test)]
+mod model;
 mod repeat;
 pub mod snapshot;
 use repeat::Repeat;

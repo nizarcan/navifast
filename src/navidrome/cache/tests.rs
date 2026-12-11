@@ -465,3 +465,228 @@ fn default_preferences_keep_streaming_memory_only_and_survive_old_settings() {
     let restored: crate::app::navidrome::Preferences = serde_json::from_str(&saved).unwrap();
     assert_eq!(preferences.audio_cache, restored.audio_cache);
 }
+
+/// tear-pbt model: seeded sequences of cache operations against the real
+/// cache on disk, checking its accounting and contents after every step.
+mod model {
+    use super::*;
+    use std::path::Path;
+    use tear_pbt::prelude::*;
+
+    const U: u64 = BLOCK as u64 / 2;
+    const TOTAL: [u64; 2] = [6 * U, 4 * U + 1000];
+
+    #[derive(Clone, Debug, Arbitrary)]
+    enum Op {
+        #[arbitrary(weight = 2)]
+        Open {
+            #[arbitrary(with = r#gen::usize_range(0..=1))]
+            key: usize,
+            forward: bool,
+        },
+        Release {
+            #[arbitrary(with = r#gen::usize_range(0..=3))]
+            lease: usize,
+        },
+        #[arbitrary(weight = 4)]
+        Store {
+            #[arbitrary(with = r#gen::usize_range(0..=3))]
+            lease: usize,
+            #[arbitrary(with = r#gen::u64_range(0..=5))]
+            unit: u64,
+            whole: bool,
+            known: bool,
+        },
+        #[arbitrary(weight = 2)]
+        Read {
+            #[arbitrary(with = r#gen::usize_range(0..=3))]
+            lease: usize,
+            #[arbitrary(with = r#gen::u64_range(0..=6))]
+            unit: u64,
+            offset: bool,
+        },
+        Finish {
+            #[arbitrary(with = r#gen::usize_range(0..=3))]
+            lease: usize,
+        },
+        Invalidate {
+            #[arbitrary(with = r#gen::usize_range(0..=3))]
+            lease: usize,
+        },
+        Configure {
+            enabled: bool,
+            clear: bool,
+        },
+        Squeeze {
+            tiny: bool,
+        },
+        Restart,
+    }
+
+    fn content(key: usize, start: u64, len: u64) -> Vec<u8> {
+        (start..start + len)
+            .map(|p| ((p / 7) as u8).wrapping_add(key as u8 * 31))
+            .collect()
+    }
+
+    fn key_name(key: usize) -> String {
+        ["a", "b"][key].repeat(64)
+    }
+
+    fn configure(cache: &Cache, root: &Path, enabled: bool, clear: bool) {
+        cache.configure(
+            root.to_path_buf(),
+            Config {
+                enabled,
+                limit_mib: 128,
+            },
+            clear,
+        );
+    }
+
+    fn check(cache: &Cache, leases: &[(usize, Lease)]) -> Result<(), String> {
+        let state = cache.0.lock().unwrap();
+        let sum: u64 = state.entries.values().map(|e| e.record.bytes()).sum();
+        if state.bytes != sum {
+            return Err(format!("bytes {} but blocks sum to {sum}", state.bytes));
+        }
+        for (key, id) in &state.current {
+            let Some(entry) = state.entries.get(id) else {
+                return Err(format!("current {key:.4} -> missing entry {id}"));
+            };
+            if entry.retiring {
+                return Err(format!(
+                    "current {key:.4} -> retiring entry {id} (pins {})",
+                    entry.pins
+                ));
+            }
+            if &entry.record.key != key {
+                return Err(format!("current {key:.4} -> entry for another key"));
+            }
+        }
+        let pins: usize = state.entries.values().map(|e| e.pins).sum();
+        if pins != leases.len() {
+            return Err(format!("{pins} pins for {} live leases", leases.len()));
+        }
+        drop(state);
+        for (key, lease) in leases {
+            if let Some(n) = lease.complete_length() {
+                if n != TOTAL[*key] {
+                    return Err(format!("complete length {n}, stream is {}", TOTAL[*key]));
+                }
+                let mut pos = 0;
+                while pos < n {
+                    let Some(bytes) = lease.read(pos, BLOCK) else {
+                        return Err(format!("complete entry has no bytes at {pos}"));
+                    };
+                    if bytes.is_empty() || bytes != content(*key, pos, bytes.len() as u64) {
+                        return Err(format!("complete entry has wrong bytes at {pos}"));
+                    }
+                    pos += bytes.len() as u64;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn run(ops: &[Op]) -> Result<(), String> {
+        let root = std::env::temp_dir().join(format!(
+            "navifast-cache-model-{:016x}",
+            rand::random::<u64>()
+        ));
+        let result = (|| {
+            let mut cache = Cache::default();
+            configure(&cache, &root, true, false);
+            let mut leases: Vec<(usize, Lease)> = Vec::new();
+            for (step, op) in ops.iter().enumerate() {
+                let pick = |i: usize| (!leases.is_empty()).then(|| i % leases.len());
+                match op.clone() {
+                    Op::Open { key, forward } => {
+                        if leases.len() < 4
+                            && let Some(lease) = cache.open(key_name(key), forward)
+                        {
+                            leases.push((key, lease));
+                        }
+                    }
+                    Op::Release { lease } => {
+                        if let Some(i) = pick(lease) {
+                            leases.remove(i);
+                        }
+                    }
+                    Op::Store {
+                        lease,
+                        unit,
+                        whole,
+                        known,
+                    } => {
+                        if let Some(i) = pick(lease) {
+                            let (key, lease) = &leases[i];
+                            let start = unit * U;
+                            if start < TOTAL[*key] {
+                                let len = (if whole { 2 * U } else { U }).min(TOTAL[*key] - start);
+                                let length = known.then_some(TOTAL[*key]);
+                                lease.store(start, &content(*key, start, len), length);
+                            }
+                        }
+                    }
+                    Op::Read {
+                        lease,
+                        unit,
+                        offset,
+                    } => {
+                        if let Some(i) = pick(lease) {
+                            let (key, lease) = &leases[i];
+                            let pos = unit * U + if offset { 1000 } else { 0 };
+                            if let Some(bytes) = lease.read(pos, BLOCK)
+                                && (bytes.is_empty()
+                                    || pos + bytes.len() as u64 > TOTAL[*key]
+                                    || bytes != content(*key, pos, bytes.len() as u64))
+                            {
+                                return Err(format!(
+                                    "step {step}: read({pos}) returned wrong bytes"
+                                ));
+                            }
+                        }
+                    }
+                    Op::Finish { lease } => {
+                        if let Some(i) = pick(lease) {
+                            let (key, lease) = &leases[i];
+                            lease.finish(TOTAL[*key]);
+                        }
+                    }
+                    Op::Invalidate { lease } => {
+                        if let Some(i) = pick(lease) {
+                            leases[i].1.invalidate();
+                        }
+                    }
+                    Op::Configure { enabled, clear } => configure(&cache, &root, enabled, clear),
+                    Op::Squeeze { tiny } => {
+                        let mut state = cache.0.lock().unwrap();
+                        state.config.limit_mib = if tiny { 1 } else { 128 };
+                        state.evict(0);
+                    }
+                    Op::Restart => {
+                        leases.clear();
+                        drop(cache);
+                        cache = Cache::default();
+                        configure(&cache, &root, true, false);
+                    }
+                }
+                check(&cache, &leases).map_err(|e| format!("after step {step} {op:?}: {e}"))?;
+            }
+            Ok(())
+        })();
+        let _ = std::fs::remove_dir_all(&root);
+        result
+    }
+
+    #[tear_pbt::test]
+    fn cache_operations_keep_accounting_and_contents() {
+        property(r#gen::vec(Op::arbitrary(), 0..=16), |_cx, ops| {
+            if let Err(e) = run(&ops) {
+                prop_assert!(false, "{e}");
+            }
+        })
+        .check();
+    }
+}

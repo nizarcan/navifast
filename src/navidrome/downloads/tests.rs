@@ -531,3 +531,169 @@ async fn local_navidrome_original_download_is_verified_and_restored_offline() {
         44_100
     );
 }
+
+/// tear-pbt model: seeded sequences of selection edits and transfers against
+/// the real download library, with the worker's job cancellation.
+mod model {
+    use super::*;
+    use tear_pbt::prelude::*;
+
+    #[derive(Clone, Debug, Arbitrary)]
+    enum Op {
+        #[arbitrary(weight = 3)]
+        Keep {
+            #[arbitrary(with = r#gen::usize_range(0..=2))]
+            sel: usize,
+            #[arbitrary(with = r#gen::vec(r#gen::usize_range(0..=3), 1..=3))]
+            songs: Vec<usize>,
+            later: bool,
+        },
+        Resolve {
+            #[arbitrary(with = r#gen::usize_range(0..=2))]
+            sel: usize,
+            #[arbitrary(with = r#gen::vec(r#gen::usize_range(0..=3), 1..=3))]
+            songs: Vec<usize>,
+        },
+        #[arbitrary(weight = 2)]
+        Pause {
+            #[arbitrary(with = r#gen::usize_range(0..=2))]
+            sel: usize,
+        },
+        #[arbitrary(weight = 2)]
+        Retry {
+            #[arbitrary(with = r#gen::usize_range(0..=2))]
+            sel: usize,
+        },
+        Remove {
+            #[arbitrary(with = r#gen::usize_range(0..=2))]
+            sel: usize,
+        },
+        #[arbitrary(weight = 2)]
+        Begin,
+        #[arbitrary(weight = 2)]
+        Finish { ok: bool },
+    }
+
+    const SONGS: [&str; 4] = ["a", "b", "c", "d"];
+
+    fn songs(ids: &[usize]) -> Vec<Song> {
+        ids.iter()
+            .map(|i| super::super::tests::song(SONGS[*i]))
+            .collect()
+    }
+    fn key(sel: usize) -> String {
+        Kind::Playlist.key(&format!("p{sel}"))
+    }
+
+    fn run(ops: &[Op]) -> Result<(), String> {
+        let mut l = Library::new("scope".into());
+        let mut job: Option<String> = None;
+        for (step, op) in ops.iter().enumerate() {
+            let fail = |e: String| format!("step {step} {op:?}: {e}");
+            match op.clone() {
+                Op::Keep {
+                    sel,
+                    songs: ids,
+                    later,
+                } => {
+                    let selection = super::super::tests::selection(&format!("p{sel}"));
+                    l.keep(selection, (!later).then(|| songs(&ids)))
+                        .map_err(fail)?;
+                }
+                Op::Resolve { sel, songs: ids } => {
+                    if l.selections.get(&key(sel)).is_some_and(|s| s.pending) {
+                        l.resolve(&key(sel), songs(&ids)).map_err(fail)?;
+                    }
+                }
+                Op::Pause { sel } => l.pause(&key(sel)),
+                Op::Retry { sel } => {
+                    l.retry(&key(sel));
+                }
+                Op::Remove { sel } => {
+                    l.remove(&key(sel));
+                }
+                Op::Begin => {
+                    if job.is_none()
+                        && let Some(track) = l.next_song()
+                    {
+                        let id = track.song.id.clone();
+                        l.tracks.get_mut(&id).unwrap().status = Status::Downloading {
+                            bytes: 0,
+                            total: None,
+                        };
+                        job = Some(id);
+                    }
+                }
+                Op::Finish { ok } => {
+                    if let Some(id) = job.take()
+                        && let Some(track) = l.tracks.get_mut(&id)
+                    {
+                        track.status = if ok {
+                            Status::Ready {
+                                bytes: 10,
+                                codec: "pcm".into(),
+                            }
+                        } else {
+                            Status::Failed {
+                                message: "failed".into(),
+                            }
+                        };
+                    }
+                }
+            }
+            // Worker::action: cancel a transfer nobody wants any more.
+            if let Some(id) = &job
+                && (!l.wanted(id)
+                    || l.tracks
+                        .get(id)
+                        .is_none_or(|t| matches!(t.status, Status::Cancelled)))
+            {
+                if l.wanted(id)
+                    && let Some(t) = l.tracks.get_mut(id)
+                    && matches!(t.status, Status::Downloading { .. })
+                {
+                    t.status = Status::Queued;
+                }
+                job = None;
+            }
+            // Invariants.
+            if !l.valid("scope") {
+                return Err(fail("the library is not valid".into()));
+            }
+            let listed: BTreeSet<&String> = l.selections.values().flat_map(|s| &s.songs).collect();
+            if let Some(orphan) = l.tracks.keys().find(|id| !listed.contains(id)) {
+                return Err(fail(format!("track {orphan} belongs to no selection")));
+            }
+            for (id, track) in &l.tracks {
+                if l.wanted(id) && track.status == Status::Cancelled {
+                    let owners: Vec<_> = l
+                        .selections
+                        .values()
+                        .filter(|s| !s.paused && s.songs.contains(id))
+                        .map(|s| s.id.as_str())
+                        .collect();
+                    return Err(fail(format!(
+                        "{id} is cancelled though active selections {owners:?} want it"
+                    )));
+                }
+            }
+            let mut saved: Library =
+                serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            saved.reindex();
+            if !saved.valid("scope") {
+                return Err(fail("the saved library does not load".into()));
+            }
+        }
+        Ok(())
+    }
+
+    #[tear_pbt::test]
+    fn library_sequences_keep_wanted_tracks_downloadable() {
+        property(r#gen::vec(Op::arbitrary(), 0..=20), |_cx, ops| {
+            if let Err(e) = run(&ops) {
+                prop_assert!(false, "{e}");
+            }
+        })
+        .check();
+    }
+}

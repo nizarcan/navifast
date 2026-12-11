@@ -646,3 +646,296 @@ async fn turning_scrobbling_off_mid_send_records_uncertainty_without_resending()
         "the listen is never resent"
     );
 }
+
+/// tear-pbt model: seeded sequences of user intent, worker sends, server
+/// results and restarts against the real journal and its storage.
+mod model {
+    use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+    use tear_pbt::prelude::*;
+
+    #[derive(Clone, Debug, Arbitrary)]
+    enum Op {
+        #[arbitrary(weight = 2)]
+        Favorite {
+            #[arbitrary(with = r#gen::u8_range(0..=1))]
+            id: u8,
+            starred: bool,
+        },
+        #[arbitrary(weight = 2)]
+        Rate {
+            #[arbitrary(with = r#gen::u8_range(0..=1))]
+            id: u8,
+            #[arbitrary(with = r#gen::u8_range(0..=5))]
+            value: u8,
+        },
+        #[arbitrary(weight = 2)]
+        Listen,
+        #[arbitrary(weight = 4)]
+        Start,
+        #[arbitrary(weight = 4)]
+        Finish {
+            #[arbitrary(with = r#gen::u8_range(0..=3))]
+            outcome: u8,
+        },
+        Retry {
+            all: bool,
+            #[arbitrary(with = r#gen::usize_range(0..=3))]
+            pick: usize,
+        },
+        Dismiss {
+            #[arbitrary(with = r#gen::usize_range(0..=3))]
+            pick: usize,
+        },
+        Read,
+        Restart,
+    }
+
+    fn item(id: u8) -> Box<Item> {
+        Box::new(Item::Song(Song {
+            id: format!("s{id}"),
+            title: format!("Song {id}"),
+            ..Default::default()
+        }))
+    }
+
+    struct World {
+        path: PathBuf,
+        scope: String,
+        journal: Journal,
+        inflight: Option<(String, u64, Work)>,
+        /// Listens the server may have received.
+        delivered: BTreeSet<String>,
+        /// The last value the user chose for each coalescing key.
+        last: BTreeMap<String, Work>,
+        listens: u64,
+        /// The server's true favourites.
+        server: BTreeSet<String>,
+    }
+
+    fn same(a: &Work, b: &Work) -> bool {
+        serde_json::to_value(a).unwrap() == serde_json::to_value(b).unwrap()
+    }
+
+    impl World {
+        fn enqueue(&mut self, work: Work) -> Result<(), String> {
+            if !matches!(work, Work::Listen { .. }) {
+                self.last.insert(work.key(), work.clone());
+            }
+            self.journal.enqueue(work)
+        }
+
+        fn apply(&mut self, op: Op) -> Result<(), String> {
+            match op {
+                Op::Favorite { id, starred } => self.enqueue(Work::Favorite {
+                    item: item(id),
+                    starred,
+                })?,
+                Op::Rate { id, value } => self.enqueue(Work::Rating {
+                    kind: Kind::Song,
+                    id: format!("s{id}"),
+                    name: "Song".into(),
+                    value,
+                })?,
+                Op::Listen => {
+                    self.listens += 1;
+                    let mut work = listen(self.listens);
+                    if let Work::Listen { key, .. } = &mut work {
+                        *key = format!("boot:{}", self.listens);
+                    }
+                    self.enqueue(work)?;
+                }
+                Op::Start => {
+                    // Worker::start with scrobbling enabled.
+                    if self.inflight.is_some() {
+                        return Ok(());
+                    }
+                    let next = self
+                        .journal
+                        .pending
+                        .iter()
+                        .filter(|(_, e)| e.status == Status::Pending)
+                        .min_by_key(|(_, e)| e.serial)
+                        .map(|(k, e)| (k.clone(), e.clone()));
+                    if let Some((key, entry)) = next {
+                        if matches!(entry.work, Work::Listen { .. })
+                            && self.delivered.contains(&key)
+                        {
+                            return Err(format!(
+                                "listen {key} is sent again after it may have been delivered"
+                            ));
+                        }
+                        self.journal.pending.get_mut(&key).unwrap().status = Status::Sending;
+                        self.inflight = Some((key, entry.serial, entry.work));
+                    }
+                }
+                Op::Finish { outcome } => {
+                    let Some((key, serial, work)) = self.inflight.take() else {
+                        return Ok(());
+                    };
+                    let result = match outcome {
+                        0 => Ok(()),
+                        1 => Err(RequestError::Unsent("offline".into())),
+                        2 => Err(RequestError::Unconfirmed("timed out".into())),
+                        _ => Err(RequestError::Rejected("rejected".into())),
+                    };
+                    // Success and an unconfirmed reply may both have reached the server.
+                    if outcome <= 2 && outcome != 1 {
+                        match &work {
+                            Work::Favorite { item, starred } => {
+                                let id = item.key().1.to_owned();
+                                if *starred {
+                                    self.server.insert(id);
+                                } else {
+                                    self.server.remove(&id);
+                                }
+                            }
+                            Work::Listen { .. } => {
+                                self.delivered.insert(key.clone());
+                            }
+                            Work::Rating { .. } => {}
+                        }
+                    }
+                    self.journal.finish(&key, serial, result);
+                    if self
+                        .journal
+                        .pending
+                        .get(&key)
+                        .is_some_and(|e| e.serial == serial && e.status == Status::Sending)
+                    {
+                        return Err(format!("{key} is still sending after its result"));
+                    }
+                }
+                Op::Retry { all, pick } => {
+                    let keys: Vec<_> = self.journal.pending.keys().cloned().collect();
+                    if all {
+                        self.journal.retry(None);
+                    } else if !keys.is_empty() {
+                        self.journal.retry(Some(&keys[pick % keys.len()]));
+                    }
+                }
+                Op::Dismiss { pick } => {
+                    // Worker::action(Dismiss).
+                    let keys: Vec<_> = self.journal.pending.keys().cloned().collect();
+                    if !keys.is_empty() {
+                        let key = &keys[pick % keys.len()];
+                        if self.journal.pending.get(key).is_some_and(|e| {
+                            matches!(
+                                e.status,
+                                Status::Failed(_) | Status::Waiting(_) | Status::Uncertain(_)
+                            )
+                        }) {
+                            self.journal.pending.remove(key);
+                        }
+                    }
+                }
+                Op::Read => {
+                    let song = self
+                        .server
+                        .iter()
+                        .map(|id| Song {
+                            id: id.clone(),
+                            ..Default::default()
+                        })
+                        .collect();
+                    self.journal.observe_favorites(Catalogue {
+                        song,
+                        ..Default::default()
+                    });
+                    for id in ["s0", "s1"] {
+                        let key = format!(
+                            "favorite:{:?}:{id}",
+                            crate::navidrome::api::FavoriteKind::Song
+                        );
+                        if self.journal.pending.contains_key(&key) {
+                            continue;
+                        }
+                        let shown = self.journal.favorites.song.iter().any(|s| s.id == id);
+                        if shown != self.server.contains(id) {
+                            return Err(format!(
+                                "after a current server read, {id} shows starred={shown}, server has {}",
+                                self.server.contains(id)
+                            ));
+                        }
+                    }
+                }
+                Op::Restart => {
+                    if let Some((key, _, work)) = self.inflight.take()
+                        && matches!(work, Work::Listen { .. })
+                    {
+                        // An aborted send may still have reached the server.
+                        self.delivered.insert(key);
+                    }
+                    self.journal.recover();
+                    storage::save(&self.path, &self.journal)?;
+                    self.journal = storage::load(&self.path, &self.scope)?;
+                }
+            }
+            Ok(())
+        }
+
+        fn check(&self) -> Result<(), String> {
+            for (key, entry) in &self.journal.pending {
+                if entry.status == Status::Sending
+                    && self
+                        .inflight
+                        .as_ref()
+                        .is_none_or(|(k, s, _)| k != key || *s != entry.serial)
+                {
+                    return Err(format!("{key} is Sending with no request in flight"));
+                }
+                if matches!(entry.status, Status::Uncertain(_))
+                    && !matches!(entry.work, Work::Listen { .. })
+                {
+                    return Err(format!("{key} is uncertain but is not a listen"));
+                }
+                if let Some(last) = self.last.get(key)
+                    && !same(last, &entry.work)
+                {
+                    return Err(format!(
+                        "{key} holds an older value than the user's last choice"
+                    ));
+                }
+            }
+            Ok(())
+        }
+
+        fn check_storage(&self) -> Result<(), String> {
+            storage::save(&self.path, &self.journal).map_err(|e| format!("save: {e}"))?;
+            let loaded = storage::load(&self.path, &self.scope)
+                .map_err(|e| format!("a saved journal does not load: {e}"))?;
+            if loaded.pending.keys().ne(self.journal.pending.keys()) {
+                return Err("a saved journal loads different pending changes".into());
+            }
+            Ok(())
+        }
+    }
+
+    #[tear_pbt::test]
+    fn journal_sequences_keep_intent_and_never_resend_listens() {
+        property(r#gen::vec(Op::arbitrary(), 0..=24), |_cx, ops| {
+            let f = Fixture::new();
+            let scope = "a".repeat(64);
+            let mut w = World {
+                path: storage::path(&f.0, &scope).unwrap(),
+                journal: Journal::new(scope.clone()),
+                scope,
+                inflight: None,
+                delivered: BTreeSet::new(),
+                last: BTreeMap::new(),
+                listens: 0,
+                server: BTreeSet::new(),
+            };
+            for (step, op) in ops.iter().enumerate() {
+                let r = w.apply(op.clone()).and_then(|()| w.check());
+                if let Err(e) = r {
+                    prop_assert!(false, "step {step} {op:?}: {e}");
+                }
+            }
+            if let Err(e) = w.check_storage() {
+                prop_assert!(false, "at the end: {e}");
+            }
+        })
+        .check();
+    }
+}

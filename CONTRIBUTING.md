@@ -157,6 +157,15 @@ on macOS and Windows; Linux requires an available Secret Service provider.
 The ordinary test suite uses an isolated fake store and never reads a real
 user credential. Demo mode also skips credential restoration.
 
+The queue, stream cache, sync journal and downloads also have sequence models
+(`mod model`, using [tear](https://github.com/anomalyco/tear)'s `tear-pbt`).
+Each drives the real code through generated sequences of actions, checks its
+rules after every step and shrinks a failure to the shortest sequence. The
+ordinary test suite runs 100 sequences per model. After changing one of those
+state machines, run a deeper search with
+`PBT_MAX_RUNS=2000 cargo test --locked --lib model::`. A failure prints a
+`PBT_REPLAY=tpbt1_…` command that reproduces it exactly.
+
 Streaming changes can run against a disposable real Navidrome 0.64.2 server:
 `python3 tests/navidrome-fixture.py test` requires Docker and Cargo. It creates one
 synthetic 40-second WAV, a generated dummy account, a loopback-only container and

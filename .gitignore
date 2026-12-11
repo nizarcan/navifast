@@ -10,6 +10,9 @@ docs/.bundle/
 
 /.cache/
 
+# Failing cases saved by tear-pbt for replay.
+/.tear-failures/
+
 /dist/
 
 # Local release credentials are never committed.
