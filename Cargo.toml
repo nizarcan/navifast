@@ -35,7 +35,11 @@ anyhow = "1"
 thiserror = "2"
 clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# The features tear-pbt's sequence models (a dev-dependency) require. Enabling
+# them here as well keeps a single serde_json, so test builds do not compile a
+# second copy of everything above it (Rune included) and tests run the same
+# JSON behaviour the app ships with.
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "unbounded_depth"] }
 # LRCLIB's word-timed Lyricsfile format is YAML. Bound parsing work without a DOM.
 serde-saphyr = { version = "2.1.1", default-features = false, features = ["deserialize"] }
 # Read and update the window geometry in existing eframe app.ron profiles.
@@ -116,8 +120,6 @@ tear-pbt = { git = "https://github.com/anomalyco/tear", rev = "0ec1fd441f5b0ab79
 
 # Checks that every catalog covers the template and keeps its placeholders.
 polib = "0.3"
-# Run connection-deadline regressions with a virtual clock.
-tokio = { version = "1", features = ["test-util"] }
 
 # The icon and version information Windows shows for the executable.
 [target.'cfg(windows)'.build-dependencies]
