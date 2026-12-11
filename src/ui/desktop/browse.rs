@@ -1,6 +1,7 @@
-//! Library and genre paging, built from the established table and sleeve cards.
+//! Library, artist and genre paging, built from the established table and cards.
 use super::*;
 use crate::app::navidrome::browse::Action as Browse;
+use crate::navidrome::api::FavoriteKind;
 use std::borrow::Cow;
 
 pub(super) fn heading(v: &Paint<'_>) -> El {
@@ -11,6 +12,7 @@ pub(super) fn heading(v: &Paint<'_>) -> El {
     let title = match page {
         Page::Genre(name) | Page::GenreAlbums(name) => name.clone(),
         Page::Genres => v.tr(mark("Genres")),
+        Page::Artists => v.tr(mark("Artists")),
         _ => v.tr(mark("Songs")),
     };
     let mut block = col().w_full().gap(12.).pb(20.).child(
@@ -99,11 +101,35 @@ pub(super) fn load_ahead(v: &Paint<'_>, list: El, rows: usize, height: f32) -> E
     })
 }
 
+/// The circular portrait card Home uses for recently played artists.
+fn artist_card(v: &Paint<'_>, artist: &crate::navidrome::browse::Artist) -> El {
+    let locale = v.s.app.presentation.locale;
+    let byline = if artist.album_count > 0 {
+        locale.release_count(artist.album_count)
+    } else {
+        v.tr(mark("Artist"))
+    };
+    library::favorite_context(
+        library::collection_card(
+            v,
+            format!("artist-{}", artist.id),
+            &artist.name,
+            artist.cover_art.as_deref(),
+            label(byline, 12.5, 400., v.p.secondary),
+            el(),
+            Page::Artist(navidrome::encode(&artist.id)),
+        ),
+        FavoriteKind::Artist,
+        &artist.id,
+    )
+}
+
 pub(super) fn page(v: &Paint<'_>) -> El {
     if v.s.app.presentation.page().is_browse_songs() {
         return library::songs(v);
     }
     let genres = v.s.app.presentation.page() == &Page::Genres;
+    let artists = v.s.app.presentation.page() == &Page::Artists;
     let columns = if genres {
         1
     } else {
@@ -172,6 +198,12 @@ pub(super) fn page(v: &Paint<'_>) -> El {
                         });
                 }
                 let mut band = row().h(height).gap(7.);
+                if artists {
+                    for artist in list.artists().iter().skip((i - 1) * columns).take(columns) {
+                        band = band.child(artist_card(&v, artist));
+                    }
+                    return band;
+                }
                 for album in list.albums().iter().skip((i - 1) * columns).take(columns) {
                     band = band.child(library::album_card(&v, album));
                 }

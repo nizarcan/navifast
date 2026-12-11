@@ -1888,11 +1888,12 @@ fn discover_groups_navigation_without_interrupting_playback_or_back_history() {
             assert_eq!(rt.state.app.presentation.page(), &Page::Albums);
             for (title, target) in [
                 ("Songs", Page::Songs),
+                ("Artists", Page::Artists),
                 ("Genres", Page::Genres),
                 ("Listening stats", Page::Stats),
                 ("Albums", Page::Albums),
             ] {
-                for title in ["Albums", "Songs", "Genres", "Listening stats"] {
+                for title in ["Albums", "Songs", "Artists", "Genres", "Listening stats"] {
                     let key = format!("discover-{title}");
                     let rect = rt
                         .elements()
@@ -1947,6 +1948,54 @@ fn discover_groups_navigation_without_interrupting_playback_or_back_history() {
                 Some(Page::Albums)
             );
             assert!(Page::Album("alb0".into()).discover_root().is_none());
+            assert_eq!(Page::Artists.discover_root(), Some(Page::Artists));
+            assert_eq!(Page::decode(&Page::Artists.encode()), Some(Page::Artists));
+        }
+    }
+}
+
+#[test]
+fn discover_artists_open_their_page_without_playing_and_back_returns() {
+    for theme in ["restored", "restored,light"] {
+        for width in [1280., 760.] {
+            let mut rt = runtime("artists", theme);
+            rt.set_viewport((width, 800.), 2.);
+            rt.frame(0.);
+            rt.settle_all();
+            let generation = rt.state.app.transport.generation;
+            let list = rt.state.app.browse.current().unwrap();
+            assert!(!list.more, "getArtists has no further pages");
+            let names: Vec<_> = list.artists().iter().map(|a| a.name.clone()).collect();
+            assert!(names.contains(&"Bonobo".to_owned()), "{names:?}");
+            assert_eq!(rt.state.app.presentation.page(), &Page::Artists);
+            assert!(has_key(&rt, "discover-Artists"));
+            let cards: Vec<_> = rt
+                .elements()
+                .into_iter()
+                .filter(|e| {
+                    e.key
+                        .as_deref()
+                        .is_some_and(|k| k.starts_with("artist-art"))
+                })
+                .collect();
+            assert!(!cards.is_empty());
+            for card in &cards {
+                let [x, _, w, _] = card.rect;
+                assert!(x >= 0. && x + w <= width + 1., "{:?}", card.rect);
+            }
+            assert!(rt.accessibility_action("artist-art0", rune::accesskit::Action::Click, None));
+            rt.frame(0.);
+            rt.settle_all();
+            assert_eq!(
+                rt.state.app.presentation.page(),
+                &Page::Artist(super::super::encode("art0"))
+            );
+            assert_eq!(rt.state.app.transport.generation, generation);
+            rt.update(|s, tx| s.dispatch(Action::Back, tx));
+            rt.frame(0.);
+            rt.settle_all();
+            assert_eq!(rt.state.app.presentation.page(), &Page::Artists);
+            assert!(has_key(&rt, "artist-art0"));
         }
     }
 }

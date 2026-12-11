@@ -27,7 +27,7 @@ The current build supports:
   song lists and downloads. Album pages keep comfortable rows in the artwork
   style.
 - The primary menu is **Home**, **Playlists**, **Favorites**, and **Discover**.
-  Discover groups Albums, Songs, Genres, and Listening stats as top pills.
+  Discover groups Albums, Songs, Artists, Genres, and Listening stats as top pills.
 - Click the Library shelf's **Albums** label to cycle **Albums → Playlists → All**.
   The choice is remembered, and search filters the selected collections. Each
   mode remembers its sort; All starts in name order and mixes albums and playlists.
@@ -47,6 +47,8 @@ The current build supports:
   tracks on compilations. Pages load as you scroll, with retry and end-of-list
   feedback. Playing a row uses the currently loaded songs in their displayed
   order. The song menu opens its album when the server supplies an album ID.
+- Browsing every **Artist** in the library from Discover, in the server's name
+  order with portraits and release counts. A card opens the artist page.
 - Searching songs, albums, artists and playlists from the top bar. Select a
   result with the arrow keys and press Enter to play the song or open the
   album, artist or playlist.

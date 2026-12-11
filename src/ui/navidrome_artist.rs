@@ -1,7 +1,4 @@
-use crate::{
-    i18n::{Locale, ngettext},
-    navidrome::api::Album,
-};
+use crate::{i18n::Locale, navidrome::api::Album};
 const TILE_GAP: f32 = 14.;
 pub(crate) const PORTRAIT_STOPS: [(f32, u8); 4] = [(0., 255), (0.29, 226), (0.73, 30), (1., 0)];
 
@@ -39,9 +36,7 @@ pub(super) fn release_group(album: &Album) -> ReleaseGroup {
 }
 
 pub(super) fn release_summary(locale: Locale, albums: &[Album]) -> String {
-    let count = albums.len() as u32;
-    let mut text = ngettext(locale, "{count} release", "{count} releases", count)
-        .replace("{count}", &count.to_string());
+    let mut text = locale.release_count(albums.len() as u32);
     let mut years = albums.iter().map(|a| a.year).filter(|y| *y > 0);
     if let Some(first) = years.next() {
         let (lo, hi) = years.fold((first, first), |(lo, hi), y| (lo.min(y), hi.max(y)));

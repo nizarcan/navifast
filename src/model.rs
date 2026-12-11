@@ -13,6 +13,7 @@ pub enum Page {
     Albums,
     AlbumList(crate::navidrome::albums::Order),
     Songs,
+    Artists,
     Genres,
     Genre(String),
     GenreAlbums(String),
@@ -29,6 +30,7 @@ impl Page {
         match self {
             Self::Albums | Self::AlbumList(_) => Some(Self::Albums),
             Self::Songs => Some(Self::Songs),
+            Self::Artists => Some(Self::Artists),
             Self::Genres | Self::Genre(_) | Self::GenreAlbums(_) => Some(Self::Genres),
             Self::Stats => Some(Self::Stats),
             _ => None,
@@ -38,7 +40,12 @@ impl Page {
     pub fn is_browse(&self) -> bool {
         matches!(
             self,
-            Self::Songs | Self::Genres | Self::Genre(_) | Self::GenreAlbums(_) | Self::AlbumList(_)
+            Self::Songs
+                | Self::Artists
+                | Self::Genres
+                | Self::Genre(_)
+                | Self::GenreAlbums(_)
+                | Self::AlbumList(_)
         )
     }
     pub fn is_browse_songs(&self) -> bool {
@@ -62,6 +69,7 @@ impl Page {
             Page::Albums => "albums".into(),
             Page::AlbumList(order) => format!("albums:{}", order.encode()),
             Page::Songs => "songs".into(),
+            Page::Artists => "artists".into(),
             Page::Genres => "genres".into(),
             Page::Genre(genre) => format!("genre:{genre}"),
             Page::GenreAlbums(genre) => format!("genre-albums:{genre}"),
@@ -85,6 +93,7 @@ impl Page {
             "favorite-artists" => Page::FavoriteGroup(FavoriteKind::Artist),
             "albums" => Page::Albums,
             "songs" => Page::Songs,
+            "artists" => Page::Artists,
             "genres" => Page::Genres,
             "playlists" => Page::Playlists,
             "settings" => Page::Settings,

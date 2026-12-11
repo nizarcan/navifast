@@ -4,7 +4,7 @@ use crate::{
     model::Page,
     navidrome::{
         api::{Album, PAGE_SIZE, Song},
-        browse::{Genre, Items, Query},
+        browse::{Artist, Genre, Items, Query},
     },
 };
 use std::collections::{HashSet, VecDeque};
@@ -35,6 +35,7 @@ impl Listing {
             items: match query {
                 Query::Songs | Query::GenreSongs(_) => Items::Songs(Vec::new()),
                 Query::GenreAlbums(_) | Query::Albums(_) => Items::Albums(Vec::new()),
+                Query::Artists => Items::Artists(Vec::new()),
                 Query::Genres => Items::Genres(Vec::new()),
             },
             loaded: false,
@@ -62,6 +63,13 @@ impl Listing {
             &[]
         }
     }
+    pub fn artists(&self) -> &[Artist] {
+        if let Items::Artists(items) = &self.items {
+            items
+        } else {
+            &[]
+        }
+    }
     pub fn genres(&self) -> &[Genre] {
         if let Items::Genres(items) = &self.items {
             items
@@ -84,6 +92,7 @@ impl State {
         match page {
             Page::AlbumList(order) => Some(Query::Albums(*order)),
             Page::Songs => Some(Query::Songs),
+            Page::Artists => Some(Query::Artists),
             Page::Genres => Some(Query::Genres),
             Page::Genre(name) => Some(Query::GenreSongs(name.clone())),
             Page::GenreAlbums(name) => Some(Query::GenreAlbums(name.clone())),
@@ -261,6 +270,7 @@ impl App {
         match (&mut list.items, items) {
             (Items::Songs(target), Items::Songs(items)) => append!(target, items, id),
             (Items::Albums(target), Items::Albums(items)) => append!(target, items, id),
+            (Items::Artists(target), Items::Artists(items)) => append!(target, items, id),
             (Items::Genres(target), Items::Genres(items)) => append!(target, items, value),
             _ => {
                 list.error = Some("The server returned the wrong kind of library results.".into());
@@ -275,6 +285,7 @@ impl App {
         } else {
             list.offset = offset.saturating_add(length);
             list.more = query != Query::Genres
+                && query != Query::Artists
                 && query != Query::Albums(crate::navidrome::albums::Order::Random)
                 && length == PAGE_SIZE;
         }
@@ -298,6 +309,7 @@ impl App {
             list.items = match &list.items {
                 Items::Songs(_) => Items::Songs(Vec::new()),
                 Items::Albums(_) => Items::Albums(Vec::new()),
+                Items::Artists(_) => Items::Artists(Vec::new()),
                 Items::Genres(_) => Items::Genres(Vec::new()),
             };
             list.more = false;
@@ -336,6 +348,26 @@ impl App {
                     _ => {}
                 }
                 Items::Albums(albums.into_iter().skip(offset).take(PAGE_SIZE).collect())
+            }
+            Query::Artists => {
+                let mut artists: Vec<Artist> = Vec::new();
+                for album in &self.albums {
+                    let Some(id) = album.credits.artist_id.as_ref() else {
+                        continue;
+                    };
+                    if let Some(artist) = artists.iter_mut().find(|a| &a.id == id) {
+                        artist.album_count += 1;
+                    } else {
+                        artists.push(Artist {
+                            id: id.clone(),
+                            name: album.artist.clone(),
+                            cover_art: album.cover_art.clone(),
+                            album_count: 1,
+                        });
+                    }
+                }
+                artists.sort_by_key(|a| a.name.to_lowercase());
+                Items::Artists(artists)
             }
             Query::Genres => Items::Genres(
                 [
@@ -481,6 +513,30 @@ mod tests {
                 }])),
             );
             assert_eq!(app.browse.current().unwrap().albums()[0].id, "new");
+        });
+    }
+
+    #[test]
+    fn artists_arrive_whole_in_server_order_without_duplicates() {
+        use crate::navidrome::browse::Artist;
+        with_app(|app, _| {
+            open(app, Page::Artists);
+            let artists = (0..PAGE_SIZE + 5)
+                .chain([3])
+                .map(|i| Artist {
+                    id: format!("ar{i}"),
+                    name: format!("Artist {i}"),
+                    ..Default::default()
+                })
+                .collect();
+            finish(app, Ok(Items::Artists(artists)));
+            let list = app.browse.current().unwrap();
+            assert!(!list.more);
+            assert_eq!(list.artists().len(), PAGE_SIZE + 5);
+            assert_eq!(list.artists()[3].id, "ar3");
+            let serial = app.browse.serial;
+            app.browse_action(Action::More);
+            assert_eq!(app.browse.serial, serial);
         });
     }
 

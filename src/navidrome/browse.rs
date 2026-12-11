@@ -1,4 +1,5 @@
 //! Paged OpenSubsonic enumeration. Genre strings are opaque server values.
+//! Artists and genres arrive whole: getArtists and getGenres have no paging.
 use super::api::{Album, Client, PAGE_SIZE, Song, decode};
 use serde::Deserialize;
 
@@ -6,6 +7,7 @@ use serde::Deserialize;
 pub enum Query {
     Albums(super::albums::Order),
     Songs,
+    Artists,
     Genres,
     GenreSongs(String),
     GenreAlbums(String),
@@ -21,9 +23,24 @@ pub struct Genre {
     pub album_count: u32,
 }
 
+/// One entry of getArtists' alphabetical index.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Artist {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub cover_art: Option<String>,
+    #[serde(default)]
+    pub album_count: u32,
+}
+
 pub enum Items {
     Songs(Vec<Song>),
     Albums(Vec<Album>),
+    Artists(Vec<Artist>),
     Genres(Vec<Genre>),
 }
 
@@ -32,6 +49,7 @@ impl Items {
         match self {
             Self::Songs(items) => items.len(),
             Self::Albums(items) => items.len(),
+            Self::Artists(items) => items.len(),
             Self::Genres(items) => items.len(),
         }
     }
@@ -41,12 +59,47 @@ impl Items {
 }
 
 impl Client {
+    /// Flatten the server's index groups, keeping its order (by name, ignoring
+    /// leading articles).
+    async fn artists(&self) -> Result<Vec<Artist>, String> {
+        #[derive(Deserialize)]
+        struct Index {
+            #[serde(default)]
+            artist: Vec<Artist>,
+        }
+        #[derive(Deserialize)]
+        struct Indexes {
+            #[serde(default)]
+            index: Vec<Index>,
+        }
+        let body = self
+            .checked_request("getArtists", &[])
+            .await
+            .map_err(|e| e.to_string())?;
+        let indexes: Indexes = decode(
+            body.get("artists")
+                .filter(|v| v.is_object())
+                .cloned()
+                .ok_or("The server returned no library results object.")?,
+        )?;
+        let artists: Vec<_> = indexes
+            .index
+            .into_iter()
+            .flat_map(|index| index.artist)
+            .collect();
+        if artists.iter().any(|artist| artist.id.trim().is_empty()) {
+            return Err("The server returned a library item without an identity.".into());
+        }
+        Ok(artists)
+    }
+
     pub async fn browse(&self, query: &Query, offset: usize) -> Result<Items, String> {
         let mut params = vec![("offset", offset.to_string())];
         let (endpoint, container, field) = match query {
             Query::Albums(order) => {
                 return self.album_list(offset, *order).await.map(Items::Albums);
             }
+            Query::Artists => return self.artists().await.map(Items::Artists),
             Query::Songs => {
                 params = vec![
                     ("query", String::new()),
@@ -96,6 +149,7 @@ impl Client {
             Query::Songs | Query::GenreSongs(_) => Items::Songs(decode(values)?),
             Query::GenreAlbums(_) | Query::Albums(_) => Items::Albums(decode(values)?),
             Query::Genres => Items::Genres(decode(values)?),
+            Query::Artists => Items::Artists(decode(values)?),
         };
         if *query != Query::Genres && items.len() > PAGE_SIZE {
             return Err("The server returned more items than the requested page size.".into());
@@ -104,6 +158,7 @@ impl Client {
             Items::Songs(items) => items.iter().any(|item| item.id.is_empty()),
             Items::Albums(items) => items.iter().any(|item| item.id.is_empty()),
             Items::Genres(items) => items.iter().any(|item| item.value.trim().is_empty()),
+            Items::Artists(items) => items.iter().any(|item| item.id.trim().is_empty()),
         };
         if invalid {
             return Err("The server returned a library item without an identity.".into());
@@ -153,6 +208,46 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[tokio::test]
+    async fn artists_flatten_the_server_index_in_its_order() {
+        let server = Server::spawn(|request| {
+            assert!(
+                request.starts_with("GET /rest/getArtists.view?"),
+                "{request}"
+            );
+            response(
+                "200 OK",
+                "",
+                br##"{"subsonic-response":{"status":"ok","artists":{"ignoredArticles":"The","index":[
+                    {"name":"A","artist":[{"id":"ar1","name":"Aphex Twin","coverArt":"ar-ar1","albumCount":4},{"id":"ar2","name":"The Avalanches"}]},
+                    {"name":"#"},
+                    {"name":"N","artist":[{"id":"ar3","name":"Nils Frahm","albumCount":1}]}
+                ]}}}"##,
+            )
+        });
+        let client =
+            Client::new(&server.url, "listener", "dummy".into(), &ProxyConfig::Off).unwrap();
+        let Items::Artists(artists) = client.browse(&Query::Artists, 0).await.unwrap() else {
+            panic!("expected artists");
+        };
+        let names: Vec<_> = artists.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Aphex Twin", "The Avalanches", "Nils Frahm"]);
+        assert_eq!(artists[0].cover_art.as_deref(), Some("ar-ar1"));
+        assert_eq!(artists[0].album_count, 4);
+        assert_eq!(artists[1].album_count, 0);
+
+        let server = Server::spawn(|_| {
+            response(
+                "200 OK",
+                "",
+                br#"{"subsonic-response":{"status":"ok","artists":{"index":[{"name":"A","artist":[{"name":"No identity"}]}]}}}"#,
+            )
+        });
+        let client =
+            Client::new(&server.url, "listener", "dummy".into(), &ProxyConfig::Off).unwrap();
+        assert!(client.browse(&Query::Artists, 0).await.is_err());
     }
 
     #[tokio::test]

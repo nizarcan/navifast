@@ -765,6 +765,7 @@ fn discover_tabs(v: &Paint<'_>) -> El {
     for (title, target) in [
         (mark("Albums"), Page::Albums),
         (mark("Songs"), Page::Songs),
+        (mark("Artists"), Page::Artists),
         (mark("Genres"), Page::Genres),
         (mark("Listening stats"), Page::Stats),
     ] {

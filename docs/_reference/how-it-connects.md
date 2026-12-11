@@ -49,6 +49,8 @@ the response's `openSubsonic: true` declaration; legacy servers show an unsuppor
 message instead of an apparently empty library. Genres uses `getGenres`, then
 independent `getSongsByGenre` and `getAlbumList2(type=byGenre)` pages of 60.
 Genre names are passed unchanged, including whitespace, punctuation and Unicode.
+Artists uses one `getArtists` request and flattens its alphabetical index in the
+server's order; the endpoint has no paging, so the whole list arrives at once.
 These reads share the bounded worker request slots and a navigation cancellation
 group. Session, query, request and offset guards reject late pages. Failed pages
 retain loaded rows; Retry repeats the failed offset, including a failed refresh.

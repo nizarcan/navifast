@@ -21,11 +21,11 @@ new pattern. Do not create a second set of components with copied styling.
 - The primary sidebar has exactly **Home**, **Playlists**, **Favorites** and
   **Discover**, in that order. Reuse the existing Lucide icons, navigation row,
   text, hover treatment and keyboard accessibility. Keep the Library shelf below.
-- Discover opens Albums and groups **Albums**, **Songs**, **Genres** and
-  **Listening stats** in a shared top row of the existing 32-pixel pills, with
+- Discover opens Albums and groups **Albums**, **Songs**, **Artists**, **Genres**
+  and **Listening stats** in a shared top row of the existing 32-pixel pills, with
   8-pixel gaps and wrapping at narrow widths. The active pill uses the accent
   treatment. Keep 20 pixels before the page heading and existing 24-pixel page
-  padding. All four destinations retain the pills; album-order and genre drill
+  padding. All five destinations retain the pills; album-order and genre drill
   downs keep their parent pill active. Album/playlist detail pages stay unchanged.
   Navigation preserves playback, back/forward history and saved scroll positions.
   Do not add each discovery feature back to the primary sidebar.
@@ -121,9 +121,12 @@ the row wraps at narrow widths. Invalid input shows inline feedback while retain
 the last applied range and its albums. Server-history modes explain their source
 in muted text. Their results do not replace the sidebar's local listening history.
 
-## Songs and genres
+## Songs, artists and genres
 
-Songs and Genres use Discover pills and 28-pixel bold headings.
+Songs, Artists and Genres use Discover pills and 28-pixel bold headings.
+Artists is a virtual grid of the shared collection cards with the existing
+148-pixel circular portrait treatment and a muted release count, in the server's
+name order. A card opens the artist page and carries the artist context menu.
 Genres is a virtual list of the server's exact names with muted song counts and
 the existing hover/chevron treatment. Do not invent artwork or colors for genres.
 Inside a genre, Songs and Albums use the existing pill controls to switch views.

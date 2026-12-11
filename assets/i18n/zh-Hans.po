@@ -6,7 +6,7 @@ msgstr ""
 "Project-Id-Version: Navifast\n"
 "Report-Msgid-Bugs-To: https://github.com/nizarcan/navifast/issues/new?"
 "template=translation.yml\n"
-"POT-Creation-Date: 2026-12-12 01:36+0300\n"
+"POT-Creation-Date: 2026-12-12 01:31+0300\n"
 "PO-Revision-Date: 2026-09-09 13:30+0000\n"
 "Last-Translator: Navifast contributors\n"
 "Language-Team: Simplified Chinese\n"
@@ -30,32 +30,39 @@ msgid "{count} song"
 msgid_plural "{count} songs"
 msgstr[0] "{count} 首歌曲"
 
-#. Translators: Keep {count} exactly as written. It becomes a number of playlists.
+#. Translators: Keep {count} exactly as written. It becomes a number of an artist's albums, singles and EPs.
 #: src/i18n.rs:217
+#, rust-format
+msgid "{count} release"
+msgid_plural "{count} releases"
+msgstr[0] "{count} 张发行作品"
+
+#. Translators: Keep {count} exactly as written. It becomes a number of playlists.
+#: src/i18n.rs:228
 #, rust-format
 msgid "{count} playlist"
 msgid_plural "{count} playlists"
 msgstr[0] "{count} 个歌单"
 
 #. Translators: Keep {count} exactly as written. It becomes the number of playlists a folder holds.
-#: src/i18n.rs:228
+#: src/i18n.rs:239
 #, rust-format
 msgid "Folder • {count} playlist"
 msgid_plural "Folder • {count} playlists"
 msgstr[0] "文件夹 • {count} 个歌单"
 
-#: src/i18n.rs:238
+#: src/i18n.rs:249
 #, rust-format
 msgid "{name}, folder, collapsed"
 msgstr "{name}，文件夹，已折叠"
 
-#: src/i18n.rs:240
+#: src/i18n.rs:251
 #, rust-format
 msgid "{name}, folder, expanded"
 msgstr "{name}，文件夹，已展开"
 
-#: src/i18n.rs:308 src/i18n.rs:311 src/ui/desktop/library.rs:567
-#: src/ui/desktop/library.rs:793
+#: src/i18n.rs:319 src/i18n.rs:322 src/ui/desktop/library.rs:567
+#: src/ui/desktop/library.rs:794
 msgid "Home"
 msgstr "首页"
 
@@ -138,9 +145,9 @@ msgstr "收起"
 msgid "See more"
 msgstr "查看更多"
 
-#: src/ui/desktop/artist.rs:65 src/ui/desktop/library.rs:1315
-#: src/ui/desktop/library.rs:1905 src/ui/desktop/library.rs:2241
-#: src/ui/desktop/library.rs:2367 src/ui/desktop/library.rs:2396
+#: src/ui/desktop/artist.rs:65 src/ui/desktop/library.rs:1316
+#: src/ui/desktop/library.rs:1906 src/ui/desktop/library.rs:2242
+#: src/ui/desktop/library.rs:2368 src/ui/desktop/library.rs:2397
 #: src/ui/desktop/playlists.rs:160 src/ui/desktop/playlists.rs:267
 #: src/ui/desktop/preferences.rs:317 src/ui/desktop/preferences.rs:389
 #: src/ui/desktop/ratings.rs:106 src/ui/desktop/scrobble.rs:36
@@ -150,7 +157,7 @@ msgid "Retry"
 msgstr "重试"
 
 #: src/ui/desktop/artist.rs:82 src/ui/desktop/autoplay.rs:43
-#: src/ui/desktop/library.rs:1354 src/ui/desktop/library_shelf.rs:230
+#: src/ui/desktop/library.rs:1355 src/ui/desktop/library_shelf.rs:230
 msgid "Album"
 msgstr "专辑"
 
@@ -163,7 +170,8 @@ msgid "EP"
 msgstr "EP"
 
 #: src/ui/desktop/artist.rs:278 src/ui/desktop/autoplay.rs:44
-#: src/ui/desktop/library.rs:2449 src/ui/desktop/home.rs:181
+#: src/ui/desktop/library.rs:2450 src/ui/desktop/home.rs:181
+#: src/ui/desktop/browse.rs:110
 msgid "Artist"
 msgstr "艺人"
 
@@ -172,8 +180,8 @@ msgid "Discography"
 msgstr "音乐作品"
 
 #: src/ui/desktop/artist.rs:330 src/ui/desktop/library.rs:766
-#: src/ui/desktop/library.rs:2148 src/ui/desktop/library.rs:2163
-#: src/ui/desktop/library.rs:2267 src/ui/keys.rs:43 src/ui/desktop/browse.rs:33
+#: src/ui/desktop/library.rs:2149 src/ui/desktop/library.rs:2164
+#: src/ui/desktop/library.rs:2268 src/ui/keys.rs:43 src/ui/desktop/browse.rs:35
 #: src/ui/desktop/albums.rs:40 src/ui/desktop/library_shelf.rs:9
 msgid "Albums"
 msgstr "专辑"
@@ -252,12 +260,12 @@ msgid "Next"
 msgstr "下一首"
 
 #: src/ui/desktop/library.rs:231 src/ui/desktop/library.rs:313
-#: src/ui/desktop/library.rs:1444
+#: src/ui/desktop/library.rs:1445
 msgid "Remove from Favorites"
 msgstr "从收藏中移除"
 
 #: src/ui/desktop/library.rs:233 src/ui/desktop/library.rs:315
-#: src/ui/desktop/library.rs:1446
+#: src/ui/desktop/library.rs:1447
 msgid "Add to Favorites"
 msgstr "添加到收藏"
 
@@ -288,8 +296,8 @@ msgstr "前往专辑"
 msgid "Remove from playlist"
 msgstr "从播放列表中移除"
 
-#: src/ui/desktop/library.rs:394 src/ui/desktop/library.rs:1057
-#: src/ui/desktop/library.rs:1284 src/ui/desktop/library.rs:1687
+#: src/ui/desktop/library.rs:394 src/ui/desktop/library.rs:1058
+#: src/ui/desktop/library.rs:1285 src/ui/desktop/library.rs:1688
 #: src/ui/desktop/queue.rs:272 src/ui/desktop/queue.rs:363
 #: src/ui/desktop/transport.rs:277
 msgid "Play"
@@ -316,7 +324,7 @@ msgstr "后退"
 msgid "Forward"
 msgstr "前进"
 
-#: src/ui/desktop/library.rs:601 src/ui/desktop/library.rs:2085
+#: src/ui/desktop/library.rs:601 src/ui/desktop/library.rs:2086
 msgid "What do you want to play?"
 msgstr "想听什么？"
 
@@ -339,8 +347,8 @@ msgstr "键盘快捷键"
 msgid "Sign out"
 msgstr "退出登录"
 
-#: src/ui/desktop/library.rs:710 src/ui/desktop/library.rs:876
-#: src/ui/desktop/library.rs:1550
+#: src/ui/desktop/library.rs:710 src/ui/desktop/library.rs:877
+#: src/ui/desktop/library.rs:1551
 msgid "Library order"
 msgstr "音乐库顺序"
 
@@ -368,175 +376,176 @@ msgstr "网格视图"
 msgid "Hide sidebar"
 msgstr "隐藏侧边栏"
 
-#: src/ui/desktop/library.rs:767 src/ui/desktop/library.rs:2147
-#: src/ui/desktop/library.rs:2162 src/ui/desktop/library.rs:2261
-#: src/ui/desktop/browse.rs:14 src/ui/desktop/browse.rs:32
+#: src/ui/desktop/library.rs:767 src/ui/desktop/library.rs:2148
+#: src/ui/desktop/library.rs:2163 src/ui/desktop/library.rs:2262
+#: src/ui/desktop/browse.rs:16 src/ui/desktop/browse.rs:34
 msgid "Songs"
 msgstr "歌曲"
 
-#: src/ui/desktop/library.rs:768 src/ui/desktop/browse.rs:13
+#: src/ui/desktop/library.rs:768 src/ui/desktop/library.rs:2150
+#: src/ui/desktop/library.rs:2165 src/ui/desktop/library.rs:2274
+#: src/ui/desktop/browse.rs:15
+msgid "Artists"
+msgstr "艺人"
+
+#: src/ui/desktop/library.rs:769 src/ui/desktop/browse.rs:14
 msgid "Genres"
 msgstr "流派"
 
-#: src/ui/desktop/library.rs:769 src/ui/desktop/stats.rs:16
+#: src/ui/desktop/library.rs:770 src/ui/desktop/stats.rs:16
 msgid "Listening stats"
 msgstr "收听统计"
 
-#: src/ui/desktop/library.rs:794 src/ui/desktop/library.rs:2039
-#: src/ui/desktop/library.rs:2165 src/ui/desktop/library.rs:2212
+#: src/ui/desktop/library.rs:795 src/ui/desktop/library.rs:2040
+#: src/ui/desktop/library.rs:2166 src/ui/desktop/library.rs:2213
 #: src/ui/desktop/library_shelf.rs:10 src/ui/desktop/library_shelf.rs:181
 msgid "Playlists"
 msgstr "歌单"
 
-#: src/ui/desktop/library.rs:795 src/ui/desktop/library.rs:2345
+#: src/ui/desktop/library.rs:796 src/ui/desktop/library.rs:2346
 #: src/ui/keys.rs:47
 msgid "Favorites"
 msgstr "收藏"
 
-#: src/ui/desktop/library.rs:796
+#: src/ui/desktop/library.rs:797
 msgid "Discover"
 msgstr "发现"
 
-#: src/ui/desktop/library.rs:835
+#: src/ui/desktop/library.rs:836
 msgid "Library"
 msgstr "音乐库"
 
-#: src/ui/desktop/library.rs:843 src/ui/desktop/library.rs:884
+#: src/ui/desktop/library.rs:844 src/ui/desktop/library.rs:885
 msgid "Search in Your Library"
 msgstr "在音乐库中搜索"
 
-#: src/ui/desktop/library.rs:860
+#: src/ui/desktop/library.rs:861
 msgid "Library options"
 msgstr "音乐库选项"
 
-#: src/ui/desktop/library.rs:918
+#: src/ui/desktop/library.rs:919
 #, rust-format
 msgid "Show {kind}"
 msgstr "显示{kind}"
 
-#: src/ui/desktop/library.rs:1123 src/ui/desktop/library.rs:1400
+#: src/ui/desktop/library.rs:1124 src/ui/desktop/library.rs:1401
 #: src/ui/desktop/home.rs:307 src/ui/desktop/library_shelf.rs:229
 msgid "Playlist"
 msgstr "歌单"
 
-#: src/ui/desktop/library.rs:1214
+#: src/ui/desktop/library.rs:1215
 msgid "No albums"
 msgstr "没有专辑"
 
-#: src/ui/desktop/library.rs:1215 src/ui/desktop/home.rs:137
+#: src/ui/desktop/library.rs:1216 src/ui/desktop/home.rs:137
 msgid "Albums in your Navidrome library appear here."
 msgstr "Navidrome 音乐库中的专辑会显示在这里。"
 
-#: src/ui/desktop/library.rs:1235
+#: src/ui/desktop/library.rs:1236
 msgid "View artwork"
 msgstr "查看封面"
 
-#: src/ui/desktop/library.rs:1284 src/ui/desktop/library.rs:1685
+#: src/ui/desktop/library.rs:1285 src/ui/desktop/library.rs:1686
 #: src/ui/desktop/transport.rs:277
 msgid "Pause"
 msgstr "暂停"
 
-#: src/ui/desktop/library.rs:1342 src/ui/desktop/library.rs:1405
-#: src/ui/desktop/library.rs:1742 src/ui/desktop/library.rs:2197
+#: src/ui/desktop/library.rs:1343 src/ui/desktop/library.rs:1406
+#: src/ui/desktop/library.rs:1743 src/ui/desktop/library.rs:2198
 #: src/ui/desktop/home.rs:217 src/ui/desktop/queue.rs:324
 msgid "More"
 msgstr "更多"
 
-#: src/ui/desktop/library.rs:1420 src/ui/desktop/queue.rs:104
+#: src/ui/desktop/library.rs:1421 src/ui/desktop/queue.rs:104
 msgid "Nothing here yet."
 msgstr "这里还没有内容。"
 
-#: src/ui/desktop/library.rs:1494
+#: src/ui/desktop/library.rs:1495
 msgctxt "column heading"
 msgid "TITLE"
 msgstr "标题"
 
-#: src/ui/desktop/library.rs:1552
+#: src/ui/desktop/library.rs:1553
 msgid "Sort by playlist order"
 msgstr "按歌单顺序排序"
 
-#: src/ui/desktop/library.rs:1559
+#: src/ui/desktop/library.rs:1560
 #, rust-format
 msgid "Sort by {column}"
 msgstr "按{column}排序"
 
-#: src/ui/desktop/library.rs:1566
+#: src/ui/desktop/library.rs:1567
 msgid "Sort by duration"
 msgstr "按时长排序"
 
-#: src/ui/desktop/library.rs:2041 src/ui/desktop/playlists.rs:20
+#: src/ui/desktop/library.rs:2042 src/ui/desktop/playlists.rs:20
 msgid "Create playlist"
 msgstr "创建播放列表"
 
-#: src/ui/desktop/library.rs:2051 src/ui/desktop/library.rs:2356
-#: src/ui/desktop/home.rs:233 src/ui/desktop/browse.rs:23
+#: src/ui/desktop/library.rs:2052 src/ui/desktop/library.rs:2357
+#: src/ui/desktop/home.rs:233 src/ui/desktop/browse.rs:25
 #: src/ui/desktop/albums.rs:65 src/ui/desktop/stats.rs:22
 msgid "Refresh"
 msgstr "刷新"
 
-#: src/ui/desktop/library.rs:2069 src/ui/desktop/library_shelf.rs:188
+#: src/ui/desktop/library.rs:2070 src/ui/desktop/library_shelf.rs:188
 msgid "No playlists"
 msgstr "没有歌单"
 
-#: src/ui/desktop/library.rs:2070
+#: src/ui/desktop/library.rs:2071
 msgid "Playlists available on your server appear here."
 msgstr "服务器上可用的歌单会显示在这里。"
 
-#: src/ui/desktop/library.rs:2084
+#: src/ui/desktop/library.rs:2085
 msgid "Search"
 msgstr "搜索"
 
-#: src/ui/desktop/library.rs:2093
+#: src/ui/desktop/library.rs:2094
 msgid "Recent searches"
 msgstr "最近搜索"
 
-#: src/ui/desktop/library.rs:2103 src/ui/desktop/downloads.rs:58
+#: src/ui/desktop/library.rs:2104 src/ui/desktop/downloads.rs:58
 msgid "Remove"
 msgstr "移除"
 
-#: src/ui/desktop/library.rs:2149 src/ui/desktop/library.rs:2164
-#: src/ui/desktop/library.rs:2273
-msgid "Artists"
-msgstr "艺人"
-
-#: src/ui/desktop/library.rs:2223
+#: src/ui/desktop/library.rs:2224
 #, rust-format
 msgid "No results for “{query}”"
 msgstr "没有“{query}”的相关结果"
 
-#: src/ui/desktop/library.rs:2225
+#: src/ui/desktop/library.rs:2226
 msgid "Check the spelling, or try fewer words."
 msgstr "请检查拼写，或减少字词。"
 
-#: src/ui/desktop/library.rs:2262
+#: src/ui/desktop/library.rs:2263
 msgid "Songs you favorite appear here."
 msgstr "你收藏的歌曲会显示在这里。"
 
-#: src/ui/desktop/library.rs:2268
+#: src/ui/desktop/library.rs:2269
 msgid "Albums you favorite appear here."
 msgstr "你收藏的专辑会显示在这里。"
 
-#: src/ui/desktop/library.rs:2274
+#: src/ui/desktop/library.rs:2275
 msgid "Artists you favorite appear here."
 msgstr "你收藏的艺人会显示在这里。"
 
-#: src/ui/desktop/library.rs:2287 src/ui/desktop/home.rs:123
+#: src/ui/desktop/library.rs:2288 src/ui/desktop/home.rs:123
 msgid "See all"
 msgstr "查看全部"
 
-#: src/ui/desktop/library.rs:2346
+#: src/ui/desktop/library.rs:2347
 msgid "Favorite Songs"
 msgstr "收藏的歌曲"
 
-#: src/ui/desktop/library.rs:2347
+#: src/ui/desktop/library.rs:2348
 msgid "Favorite Albums"
 msgstr "收藏的专辑"
 
-#: src/ui/desktop/library.rs:2348
+#: src/ui/desktop/library.rs:2349
 msgid "Favorite Artists"
 msgstr "收藏的艺人"
 
-#: src/ui/desktop/library.rs:2388
+#: src/ui/desktop/library.rs:2389
 #, rust-format
 msgid "Could not update Favorites for {name}. {error}"
 msgstr "无法更新“{name}”的收藏状态。{error}"
@@ -1094,12 +1103,6 @@ msgstr "关闭窗口"
 msgid "Quit"
 msgstr "退出"
 
-#: src/ui/navidrome_artist.rs:43
-#, rust-format
-msgid "{count} release"
-msgid_plural "{count} releases"
-msgstr[0] "{count} 张发行作品"
-
 #. Translators: A length of time, abbreviated. Keep {hours} and {minutes}.
 #: src/util.rs:26
 #, rust-format
@@ -1225,15 +1228,15 @@ msgstr "图片已复制"
 msgid "Image saved"
 msgstr "图片已保存"
 
-#: src/ui/desktop/browse.rs:58
+#: src/ui/desktop/browse.rs:60
 msgid "No results"
 msgstr "无结果"
 
-#: src/ui/desktop/browse.rs:60
+#: src/ui/desktop/browse.rs:62
 msgid "End of list"
 msgstr "列表末尾"
 
-#: src/ui/desktop/browse.rs:63
+#: src/ui/desktop/browse.rs:65
 msgid "Load more"
 msgstr "加载更多"
 
