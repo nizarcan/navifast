@@ -162,9 +162,51 @@ pub async fn restore(
     else {
         return Ok(None);
     };
-    let mut ids = saved.queue.song_ids().into_iter();
+    let all_ids = saved.queue.song_ids();
+    let wanted: std::collections::HashSet<&str> = all_ids.iter().map(String::as_str).collect();
+    let mut songs = HashMap::with_capacity(all_ids.len());
+    // Batch-fetch the playing album or playlist in one request before falling
+    // back to per-song `getSong` lookups for any remaining manual/missing IDs.
+    if all_ids.len() > 1 {
+        if let Some(album_id) = &saved.album {
+            if let Ok(_permit) = permits.acquire().await
+                && let Ok(mut album) = client.album(album_id).await
+            {
+                for mut song in album.song.drain(..) {
+                    if song.cover_art.is_none() {
+                        song.cover_art.clone_from(&album.cover_art);
+                    }
+                    if wanted.contains(song.id.as_str())
+                        && song.duration.is_finite()
+                        && song.duration >= 0.0
+                    {
+                        songs.insert(song.id.clone(), song);
+                    }
+                }
+            }
+        } else if let Some(playlist_id) = saved
+            .playlist
+            .as_deref()
+            .and_then(crate::app::navidrome::decode)
+            && let Ok(_permit) = permits.acquire().await
+            && let Ok(playlist) = client.playlist(&playlist_id).await
+        {
+            for song in playlist.songs {
+                if wanted.contains(song.id.as_str())
+                    && song.duration.is_finite()
+                    && song.duration >= 0.0
+                {
+                    songs.insert(song.id.clone(), song);
+                }
+            }
+        }
+    }
+    let mut ids = all_ids
+        .into_iter()
+        .filter(|id| !songs.contains_key(id))
+        .collect::<Vec<_>>()
+        .into_iter();
     let mut tasks = tokio::task::JoinSet::new();
-    let mut songs = HashMap::new();
     // At most four requests/futures, sharing the library's request budget.
     loop {
         while tasks.len() < 4 {
@@ -204,8 +246,12 @@ pub async fn restore(
             .await
             .map_err(|_| "Queue restoration canceled.")?;
         let songs = match client.checked_request("getAlbum", &[("id", id)]).await {
-            Ok(body) => {
-                let mut album: Album = serde_json::from_value(body["album"].clone())
+            Ok(mut body) => {
+                let value = body
+                    .as_object_mut()
+                    .and_then(|map| map.remove("album"))
+                    .ok_or("The server returned an invalid album.")?;
+                let mut album: Album = serde_json::from_value(value)
                     .map_err(|_| "The server returned an invalid album.")?;
                 album.song.sort_by_key(|s| (s.disc_number, s.track));
                 for song in &mut album.song {
@@ -492,6 +538,86 @@ mod missing_tests {
             "second"
         );
         assert_eq!(restored.position, 0.0);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn batch_album_restore_avoids_per_song_requests() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let log = seen.clone();
+        let server = Server::spawn(move |request| {
+            let path = request.split_whitespace().nth(1).unwrap().to_owned();
+            log.lock().unwrap().push(path.clone());
+            let body = if path.starts_with("/rest/getAlbum.view?") {
+                serde_json::json!({
+                    "subsonic-response": {
+                        "status": "ok",
+                        "album": {
+                            "id": "alb-1",
+                            "name": "Album",
+                            "song": [
+                                {"id": "a", "title": "A", "duration": 100.0},
+                                {"id": "b", "title": "B", "duration": 120.0},
+                                {"id": "c", "title": "C", "duration": 140.0}
+                            ]
+                        }
+                    }
+                })
+            } else {
+                serde_json::json!({
+                    "subsonic-response": {
+                        "status": "ok",
+                        "song": {"id": "manual", "title": "Manual", "duration": 90.0}
+                    }
+                })
+            };
+            response(
+                "200 OK",
+                "Content-Type: application/json\r\n",
+                &serde_json::to_vec(&body).unwrap(),
+            )
+        });
+        let client = Client::new(
+            &server.url,
+            "listener",
+            "secret".into(),
+            &crate::settings::ProxyConfig::Off,
+        )
+        .unwrap();
+        let mut queue = Queue::default();
+        let song = |id: &str| Song {
+            id: id.into(),
+            duration: 100.0,
+            ..Default::default()
+        };
+        queue.start(vec![song("a"), song("b"), song("c")], 0);
+        queue.add(vec![song("manual")], false);
+        let mut saved = Session::new(client.scope.clone(), queue.snapshot());
+        saved.album = Some("alb-1".into());
+        let root = std::env::temp_dir().join(format!("navifast-batch-{}", rand::random::<u64>()));
+        let file = root.join("navidrome-session.json");
+        saved.write(&file).unwrap();
+        let restored = restore(file, client, Arc::new(tokio::sync::Semaphore::new(4)))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(restored.queue.context().len(), 3);
+        let calls = seen.lock().unwrap();
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|p| p.starts_with("/rest/getAlbum.view?"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|p| p.starts_with("/rest/getSong.view?"))
+                .count(),
+            1,
+            "only the manual track outside the album needs getSong"
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }
