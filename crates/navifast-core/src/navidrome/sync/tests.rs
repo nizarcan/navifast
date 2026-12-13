@@ -257,15 +257,18 @@ async fn lost_write_acknowledgements_reconcile_without_a_second_write() {
                 saved = true;
                 return Vec::new(); // Applied, then connection closed without its acknowledgement.
             }
-            if request.contains("/getStarred2.view?") {
-                json(
-                    serde_json::json!({"status":"ok", "starred2":{"song":if saved { vec![serde_json::json!({"id":"song","title":"Song"})] } else { vec![] }}}),
-                )
-            } else {
-                json(
-                    serde_json::json!({"status":"ok","song":{"id":"song","userRating":if saved { 4 } else { 0 }}}),
-                )
+            assert!(
+                !request.contains("/getStarred2.view?"),
+                "single-item sync should not download the entire starred catalogue"
+            );
+            let mut song = serde_json::json!({
+                "id": "song",
+                "userRating": if saved { 4 } else { 0 },
+            });
+            if saved {
+                song["starred"] = serde_json::json!("2026-01-01T00:00:00Z");
             }
+            json(serde_json::json!({"status": "ok", "song": song}))
         });
         let client =
             Client::new(&server.url, "listener", "dummy".into(), &ProxyConfig::Off).unwrap();

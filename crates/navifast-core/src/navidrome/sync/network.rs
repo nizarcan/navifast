@@ -1,35 +1,44 @@
 //! Read desired state before writing, including after a lost acknowledgement.
 use super::{Item, Work};
-use crate::navidrome::api::{Catalogue, Client, RequestError};
+use crate::navidrome::api::{Client, RequestError};
 
-async fn favorites(client: &Client) -> Result<Catalogue, RequestError> {
-    let body = client.checked_request("getStarred2", &[]).await?;
-    serde_json::from_value(body.get("starred2").cloned().ok_or_else(|| {
-        RequestError::Unconfirmed("The server returned no favorites list.".into())
-    })?)
-    .map_err(|_| RequestError::Unconfirmed("The favorites response is invalid.".into()))
+/// Check a single item's starred state via `getSong`/`getAlbum`/`getArtist`
+/// instead of downloading the entire `getStarred2` catalogue.
+async fn item_starred(client: &Client, item: &Item, desired: bool) -> Result<bool, RequestError> {
+    let (_, id) = item.key();
+    let (endpoint, field) = match item {
+        Item::Song(_) => ("getSong", "song"),
+        Item::Album(_) => ("getAlbum", "album"),
+        Item::Artist(_) => ("getArtist", "artist"),
+    };
+    let body = match client.checked_request(endpoint, &[("id", id.into())]).await {
+        Ok(body) => body,
+        // Unstarring an item that was already deleted on the server is already satisfied.
+        Err(RequestError::Missing) if !desired => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    let object = body
+        .get(field)
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| RequestError::Unconfirmed("The server returned no item metadata.".into()))?;
+    Ok(object
+        .get("starred")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| !s.is_empty()))
 }
+
 async fn matches(client: &Client, work: &Work) -> Result<bool, RequestError> {
     match work {
-        Work::Favorite { item, starred } => Ok(favorites(client).await?.contains(item) == *starred),
+        Work::Favorite { item, starred } => {
+            Ok(item_starred(client, item, *starred).await? == *starred)
+        }
         Work::Rating {
             kind, id, value, ..
         } => Ok(client.checked_rating(*kind, id).await? == *value),
         Work::Listen { .. } => unreachable!("listens have no readback identity"),
     }
 }
-async fn exists(client: &Client, item: &Item) -> Result<(), RequestError> {
-    let (_, id) = item.key();
-    let endpoint = match item {
-        Item::Song(_) => "getSong",
-        Item::Album(_) => "getAlbum",
-        Item::Artist(_) => "getArtist",
-    };
-    client
-        .checked_request(endpoint, &[("id", id.into())])
-        .await
-        .map(|_| ())
-}
+
 pub(super) async fn execute(client: &Client, work: &Work) -> Result<(), RequestError> {
     if let Work::Listen { report, .. } = work {
         return client.scrobble(report).await;
@@ -39,10 +48,6 @@ pub(super) async fn execute(client: &Client, work: &Work) -> Result<(), RequestE
     }
     let written = match work {
         Work::Favorite { item, starred } => {
-            // Some servers acknowledge star for an unknown ID. Reject deleted items explicitly.
-            if *starred {
-                exists(client, item).await?;
-            }
             let (kind, id) = item.key();
             client.set_favorite(kind, id, *starred).await
         }
@@ -50,10 +55,8 @@ pub(super) async fn execute(client: &Client, work: &Work) -> Result<(), RequestE
         Work::Listen { .. } => unreachable!(),
     };
     match written {
-        Err(
-            error @ (RequestError::Missing | RequestError::Rejected(_) | RequestError::Unsent(_)),
-        ) => Err(error),
-        Ok(()) | Err(RequestError::Unconfirmed(_)) => {
+        Ok(()) => Ok(()),
+        Err(RequestError::Unconfirmed(_)) => {
             if matches(client, work).await? {
                 Ok(())
             } else {
@@ -62,5 +65,6 @@ pub(super) async fn execute(client: &Client, work: &Work) -> Result<(), RequestE
                 ))
             }
         }
+        Err(error) => Err(error),
     }
 }
