@@ -1,10 +1,12 @@
 use super::*;
 use crate::i18n::mark;
 use crate::model::Loadable;
-use crate::navidrome::api::{Album, FavoriteKind};
+use crate::navidrome::api::{Album, Collection, FavoriteKind};
 use crate::ui::navidrome_artist::{
     PORTRAIT_STOPS, ReleaseGroup, grid_size, release_group, release_summary,
 };
+use std::borrow::Cow;
+use std::rc::Rc;
 
 #[derive(Default, Clone, Copy)]
 pub(crate) struct Options {
@@ -294,7 +296,7 @@ fn hero(
     }
 }
 
-pub(super) fn show(v: &Paint<'_>, name: &str, albums: &[Album], portrait: Option<&str>) -> El {
+pub(super) fn show(v: &Paint<'_>, _name: &str, albums: &[Album], _portrait: Option<&str>) -> El {
     let page = v.s.app.presentation.page();
     let options = v.s.artist_views.get(page).copied().unwrap_or_default();
     let state = &v.s.app.presentation.navidrome_search;
@@ -308,187 +310,265 @@ pub(super) fn show(v: &Paint<'_>, name: &str, albums: &[Album], portrait: Option
         && albums
             .iter()
             .any(|a| release_group(a) == ReleaseGroup::Short);
-    let releases: Vec<_> = albums
-        .iter()
-        .filter(|a| {
-            !filters || options.group == ReleaseGroup::All || release_group(a) == options.group
-        })
-        .collect();
-    let mut body = col().w_full().px(gutter).pt(20.).gap(8.).child(shelf(
-        v,
-        mark("Discography"),
-        releases.len(),
-        cols,
-        options.releases,
-        |o| &mut o.releases,
-    ));
-    if filters {
-        body = body.child(
-            row().gap(6.).children(
-                [
-                    ("All", ReleaseGroup::All),
-                    (mark("Albums"), ReleaseGroup::Album),
-                    (mark("Singles & EPs"), ReleaseGroup::Short),
-                ]
-                .into_iter()
-                .map(|(name, group)| {
-                    v.button(&v.tr(name), options.group == group, move |s, _| {
-                        let o = s.artist_options();
-                        o.group = group;
-                        o.releases = false;
-                    })
-                }),
-            ),
-        );
-    }
-    let limit = if options.releases {
-        releases.len()
+    let release_indices: Rc<Vec<usize>> = Rc::new(
+        albums
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| {
+                !filters || options.group == ReleaseGroup::All || release_group(a) == options.group
+            })
+            .map(|(i, _)| i)
+            .collect(),
+    );
+    let release_count = release_indices.len();
+    let release_limit = if options.releases {
+        release_count
     } else {
-        cols.min(releases.len())
+        cols.min(release_count)
     };
-    for line in releases[..limit].chunks(cols) {
-        body = body.child(
-            row()
-                .gap(14.)
-                .children(line.iter().map(|a| tile(v, a, side, false))),
-        );
-    }
-    body = body.child(label(v.tr(mark("About")), 26., 700., v.p.text).mt(16.));
-    if let Some(bio) = state
+    let release_rows = release_limit.div_ceil(cols);
+
+    let related_len = state
         .artist_info
         .get()
-        .and_then(|info| info.biography.as_deref())
-        .filter(|bio| !bio.is_empty())
-    {
-        let mut copy = col()
-            .w_full()
-            .padding(18.)
-            .gap(8.)
-            .radius(8.)
-            .fill(color(v.p.surface))
-            .child(
-                label(bio, 16., 400., v.p.text)
-                    .wrap()
-                    .max_lines(if options.biography { usize::MAX } else { 5 }),
-            );
-        if bio.chars().count() as f32 * 8. > (body_width - 36.) * 5. {
-            copy = copy.child(v.button(
-                &v.tr(if options.biography {
-                    mark("Show less")
-                } else {
-                    mark("See more")
-                }),
-                false,
-                |s, _| {
-                    let o = s.artist_options();
-                    o.biography = !o.biography;
-                },
-            ));
-        }
-        body = body.child(copy);
-    } else {
-        body = body.child(status(
-            v,
-            &state.artist_info,
-            mark("No biography available."),
-        ));
-    }
-    let related = state
-        .artist_info
-        .get()
-        .map(|i| i.similar_artist.as_slice())
-        .unwrap_or_default();
+        .map_or(0, |i| i.similar_artist.len());
     let (artist_cols, artist_side) = grid_size(body_width, 128.);
-    body = body.child(
-        shelf(
-            v,
-            mark("Similar artists"),
-            related.len(),
-            artist_cols,
-            options.similar,
-            |o| &mut o.similar,
-        )
-        .mt(16.),
-    );
-    if related.is_empty() {
-        body = body.child(status(
-            v,
-            &state.artist_info,
-            mark("No similar artists in your library."),
-        ));
-    }
-    let limit = if options.similar {
-        related.len()
+    let related_limit = if options.similar {
+        related_len
     } else {
-        artist_cols.min(related.len())
+        artist_cols.min(related_len)
     };
-    for line in related[..limit].chunks(artist_cols) {
-        body = body.child(row().gap(14.).children(line.iter().map(|a| {
-            let tile = col()
-                .w(artist_side)
-                .gap(8.)
-                .child(v.cover(
-                    a.cover_art.as_deref(),
-                    CoverSize::Sleeve,
-                    artist_side,
-                    artist_side / 2.,
-                ))
-                .child(label(&a.name, 15., 600., v.p.text).truncate());
-            if let Some(id) = &a.id {
-                let page = Page::Artist(navidrome::encode(id));
-                library::favorite_context(
-                    tile.role("button").focusable(true).label(&a.name).on_press(
-                        move |s: &mut State, tx: &mut rune::Tx| {
-                            s.dispatch(Action::Open(page.clone()), tx)
-                        },
-                    ),
-                    FavoriteKind::Artist,
-                    id,
-                )
-            } else {
-                tile
-            }
-        })));
-    }
-    let appearances = state
-        .appearances
-        .get()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    body = body.child(
-        shelf(
-            v,
-            mark("Appears on"),
-            appearances.len(),
-            cols,
-            options.features,
-            |o| &mut o.features,
-        )
-        .mt(16.),
-    );
-    if appearances.is_empty() {
-        body = body.child(status(
-            v,
-            &state.appearances,
-            mark("No featured releases in your library."),
-        ));
-    }
-    let limit = if options.features {
-        appearances.len()
+    let related_rows = related_limit.div_ceil(artist_cols);
+
+    let appearances_len = state.appearances.get().map_or(0, Vec::len);
+    let feature_limit = if options.features {
+        appearances_len
     } else {
-        cols.min(appearances.len())
+        cols.min(appearances_len)
     };
-    for line in appearances[..limit].chunks(cols) {
-        body = body.child(
-            row()
-                .gap(14.)
-                .children(line.iter().map(|a| tile(v, a, side, true))),
-        );
-    }
+    let feature_rows = feature_limit.div_ceil(cols);
+
+    let about_row = 1 + release_rows;
+    let appears_row = about_row + 1 + related_rows;
+    let total_rows = appears_row + 1 + feature_rows;
+    let (p, scale, zoom, width, height) = (v.p, v.scale, v.zoom, v.width, v.height);
+
     col()
+        .key("artist-rows")
         .w_full()
-        .child(hero(v, name, albums, portrait, w, gutter))
-        .child(body)
+        .growth(rune::GrowthSpec::default())
+        .virtual_rows(
+            total_rows,
+            (side + 64.).max(220.),
+            |_: &State, r| Cow::Owned(format!("artist-row-{r}")),
+            move |s: &State, r| {
+                let v = Paint {
+                    s,
+                    p,
+                    scale,
+                    zoom,
+                    width,
+                    height,
+                };
+                let state = &s.app.presentation.navidrome_search;
+                let Loadable::Loaded(Collection::Artist {
+                    name,
+                    albums,
+                    cover_art,
+                }) = &state.collection
+                else {
+                    return el();
+                };
+                if r == 0 {
+                    let mut head = col().w_full().px(gutter).pt(20.).gap(8.).child(shelf(
+                        &v,
+                        mark("Discography"),
+                        release_count,
+                        cols,
+                        options.releases,
+                        |o| &mut o.releases,
+                    ));
+                    if filters {
+                        head = head.child(
+                            row().gap(6.).children(
+                                [
+                                    ("All", ReleaseGroup::All),
+                                    (mark("Albums"), ReleaseGroup::Album),
+                                    (mark("Singles & EPs"), ReleaseGroup::Short),
+                                ]
+                                .into_iter()
+                                .map(|(name, group)| {
+                                    v.button(&v.tr(name), options.group == group, move |s, _| {
+                                        let o = s.artist_options();
+                                        o.group = group;
+                                        o.releases = false;
+                                    })
+                                }),
+                            ),
+                        );
+                    }
+                    return col()
+                        .w_full()
+                        .child(hero(&v, name, albums, cover_art.as_deref(), w, gutter))
+                        .child(head);
+                }
+                if r < about_row {
+                    let start = (r - 1) * cols;
+                    let end = (start + cols).min(release_limit);
+                    return row().w_full().px(gutter).pt(8.).gap(14.).children(
+                        release_indices[start..end]
+                            .iter()
+                            .filter_map(|&idx| albums.get(idx))
+                            .map(|a| tile(&v, a, side, false)),
+                    );
+                }
+                if r == about_row {
+                    let mut section = col().w_full().px(gutter).pt(24.).gap(8.).child(label(
+                        v.tr(mark("About")),
+                        26.,
+                        700.,
+                        v.p.text,
+                    ));
+                    if let Some(bio) = state
+                        .artist_info
+                        .get()
+                        .and_then(|info| info.biography.as_deref())
+                        .filter(|bio| !bio.is_empty())
+                    {
+                        let mut copy = col()
+                            .w_full()
+                            .padding(18.)
+                            .gap(8.)
+                            .radius(8.)
+                            .fill(color(v.p.surface))
+                            .child(
+                                label(bio, 16., 400., v.p.text)
+                                    .wrap()
+                                    .max_lines(if options.biography { usize::MAX } else { 5 }),
+                            );
+                        if bio.chars().count() as f32 * 8. > (body_width - 36.) * 5. {
+                            copy = copy.child(v.button(
+                                &v.tr(if options.biography {
+                                    mark("Show less")
+                                } else {
+                                    mark("See more")
+                                }),
+                                false,
+                                |s, _| {
+                                    let o = s.artist_options();
+                                    o.biography = !o.biography;
+                                },
+                            ));
+                        }
+                        section = section.child(copy);
+                    } else {
+                        section = section.child(status(
+                            &v,
+                            &state.artist_info,
+                            mark("No biography available."),
+                        ));
+                    }
+                    let related = state
+                        .artist_info
+                        .get()
+                        .map(|i| i.similar_artist.as_slice())
+                        .unwrap_or_default();
+                    section = section.child(
+                        shelf(
+                            &v,
+                            mark("Similar artists"),
+                            related.len(),
+                            artist_cols,
+                            options.similar,
+                            |o| &mut o.similar,
+                        )
+                        .mt(16.),
+                    );
+                    if related.is_empty() {
+                        section = section.child(status(
+                            &v,
+                            &state.artist_info,
+                            mark("No similar artists in your library."),
+                        ));
+                    }
+                    return section;
+                }
+                if r < appears_row {
+                    let related = state
+                        .artist_info
+                        .get()
+                        .map(|i| i.similar_artist.as_slice())
+                        .unwrap_or_default();
+                    let start = (r - about_row - 1) * artist_cols;
+                    let end = (start + artist_cols).min(related_limit).min(related.len());
+                    return row().w_full().px(gutter).pt(8.).gap(14.).children(
+                        related[start..end].iter().map(|a| {
+                            let tile = col()
+                                .w(artist_side)
+                                .gap(8.)
+                                .child(v.cover(
+                                    a.cover_art.as_deref(),
+                                    CoverSize::Sleeve,
+                                    artist_side,
+                                    artist_side / 2.,
+                                ))
+                                .child(label(&a.name, 15., 600., v.p.text).truncate());
+                            if let Some(id) = &a.id {
+                                let page = Page::Artist(navidrome::encode(id));
+                                library::favorite_context(
+                                    tile.role("button").focusable(true).label(&a.name).on_press(
+                                        move |s: &mut State, tx: &mut rune::Tx| {
+                                            s.dispatch(Action::Open(page.clone()), tx)
+                                        },
+                                    ),
+                                    FavoriteKind::Artist,
+                                    id,
+                                )
+                            } else {
+                                tile
+                            }
+                        }),
+                    );
+                }
+                if r == appears_row {
+                    let appearances = state
+                        .appearances
+                        .get()
+                        .map(Vec::as_slice)
+                        .unwrap_or_default();
+                    let mut section = col().w_full().px(gutter).pt(24.).gap(8.).child(shelf(
+                        &v,
+                        mark("Appears on"),
+                        appearances.len(),
+                        cols,
+                        options.features,
+                        |o| &mut o.features,
+                    ));
+                    if appearances.is_empty() {
+                        section = section.child(status(
+                            &v,
+                            &state.appearances,
+                            mark("No featured releases in your library."),
+                        ));
+                    }
+                    return section;
+                }
+                let appearances = state
+                    .appearances
+                    .get()
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
+                let start = (r - appears_row - 1) * cols;
+                let end = (start + cols).min(feature_limit).min(appearances.len());
+                row().w_full().px(gutter).pt(8.).gap(14.).children(
+                    appearances[start..end]
+                        .iter()
+                        .map(|a| tile(&v, a, side, true)),
+                )
+            },
+        )
+        .virtual_rows_version(page)
+        .virtual_rows_append_only()
 }
 
 #[cfg(test)]

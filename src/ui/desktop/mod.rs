@@ -126,8 +126,14 @@ impl Paint<'_> {
             .child(label(detail, 13.5, 400., self.p.secondary).mt(8.).wrap())
     }
     fn icon(&self, icon: Icon, size: f32, ink: Srgba) -> El {
-        let px = (size * self.scale * self.zoom).round().max(1.) as u32;
+        self.icon_rasterized(icon, size, size, ink)
+    }
+    fn icon_rasterized(&self, icon: Icon, size: f32, raster_size: f32, ink: Srgba) -> El {
+        let px = (raster_size * self.scale * self.zoom).round().max(1.) as u32;
         let mut cache = self.s.icons.borrow_mut();
+        if cache.len() >= 256 && !cache.contains_key(&(icon, ink, px)) {
+            cache.clear();
+        }
         let img = cache.entry((icon, ink, px)).or_insert_with(|| {
             let [r, g, b, _] = ink.to_srgba_unmultiplied();
             let tint = format!("#{r:02x}{g:02x}{b:02x}");
@@ -262,6 +268,16 @@ impl Paint<'_> {
             ))
             .on_press(action)
     }
+    fn placeholder_icon(&self, edge: f32) -> El {
+        let display = edge * 0.35;
+        // Quantize placeholder raster size so dragging sidebar/window width
+        // never rasterizes and pins a distinct SVG per pixel step.
+        let raster = [16., 24., 36., 48., 64., 96.]
+            .into_iter()
+            .find(|&bucket| display <= bucket)
+            .unwrap_or(96.);
+        self.icon_rasterized(Icon::Music, display, raster, self.p.dim)
+    }
     fn cover(&self, id: Option<&str>, size: CoverSize, edge: f32, radius: f32) -> El {
         let mut tile = el()
             .size(edge, edge)
@@ -270,7 +286,7 @@ impl Paint<'_> {
             .clip_rounded(radius)
             .fill(color(self.p.surface));
         let Some(id) = id else {
-            return tile.child(self.icon(Icon::Music, edge * 0.35, self.p.dim));
+            return tile.child(self.placeholder_icon(edge));
         };
         let size = if size == CoverSize::Sleeve && edge * self.scale * self.zoom <= 128. {
             CoverSize::Thumbnail
@@ -281,7 +297,7 @@ impl Paint<'_> {
         if let Some(p) = artwork.pixels {
             tile = tile.pixels_fit(&p, rune::SurfaceFit::Fill)
         } else {
-            tile = tile.child(self.icon(Icon::Music, edge * 0.35, self.p.dim));
+            tile = tile.child(self.placeholder_icon(edge));
         }
         let id = id.to_owned();
         let keep = artwork.keep;
@@ -299,6 +315,9 @@ impl Paint<'_> {
     fn logo(&self, edge: f32) -> El {
         let pixels = (edge * self.scale * self.zoom).round() as u32 + 4;
         let mut logos = self.s.logos.borrow_mut();
+        if logos.len() >= 16 && !logos.contains_key(&pixels) {
+            logos.clear();
+        }
         let logo = logos.entry(pixels).or_insert_with(|| {
             let p = rune::Pixels::new();
             p.set(pixels, pixels, crate::util::app_icon_rgba(pixels as usize));
@@ -487,6 +506,17 @@ impl State {
 pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
     let [width, height] = cx.layout_size("window").unwrap_or([1100., 760.]);
     let zoom = s.app.presentation.settings.zoom.clamp(0.5, 2.5);
+    let palette = s.palette(cx.env().system_dark);
+    let epoch = (
+        palette,
+        (cx.env().scale * 100.).round() as u32,
+        (zoom * 100.).round() as u32,
+    );
+    if s.icon_cache_epoch.get() != epoch {
+        s.icon_cache_epoch.set(epoch);
+        s.icons.borrow_mut().clear();
+        s.logos.borrow_mut().clear();
+    }
     let p = Paint {
         s,
         p: s.palette(cx.system_dark()),

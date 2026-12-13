@@ -107,6 +107,7 @@ pub(crate) struct State {
     pub(crate) images: rune::ImageCache,
     pub(crate) icons: RefCell<HashMap<(crate::theme::Icon, crate::color::Srgba, u32), rune::Image>>,
     pub(crate) logos: RefCell<HashMap<u32, rune::Pixels>>,
+    pub(crate) icon_cache_epoch: Cell<(Palette, u32, u32)>,
     pub(crate) table: tracks::Tracks,
     pub(crate) autoscroll: autoscroll::Autoscroll,
     history_tables: HashMap<Page, tracks::Tracks>,
@@ -408,6 +409,7 @@ impl State {
             images: rune::ImageCache::new(wake),
             icons: RefCell::default(),
             logos: RefCell::default(),
+            icon_cache_epoch: Cell::new((Palette::dark(), 0, 0)),
             table: Default::default(),
             autoscroll: Default::default(),
             history_tables: Default::default(),
@@ -802,6 +804,8 @@ impl State {
             self.queue_selected = None;
             self.queue_offset.set(0.);
             self.window.covers.replace(Default::default());
+            self.icons.borrow_mut().clear();
+            self.logos.borrow_mut().clear();
             self.offsets.clear();
             self.history_tables.clear();
             self.browse_table_revision = None;
