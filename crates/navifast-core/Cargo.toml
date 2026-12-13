@@ -1,0 +1,60 @@
+[package]
+name = "navifast-core"
+version = "0.2.3"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT"
+publish = false
+description = "Core Navidrome client, audio playback, and application state for Navifast"
+
+[dependencies]
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde-saphyr = { workspace = true }
+log = { workspace = true }
+env_logger = { workspace = true }
+directories = { workspace = true }
+keyring-core = { workspace = true }
+tr = { workspace = true }
+sys-locale = { workspace = true }
+jiff = { workspace = true }
+image = { workspace = true }
+rodio = { workspace = true }
+symphonia = { workspace = true }
+md-5 = { workspace = true }
+reqwest = { workspace = true }
+tokio = { workspace = true }
+sha2 = { workspace = true }
+rand = { workspace = true }
+open = { workspace = true }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+souvlaki = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = { workspace = true }
+windows-sys = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+notify = { workspace = true }
+zbus-secret-service-keyring-store = { workspace = true }
+mpris-server = { workspace = true }
+zbus = { workspace = true }
+
+[build-dependencies]
+include-po = { workspace = true }
+polib = { workspace = true }
+
+[dev-dependencies]
+base64 = { workspace = true }
+tear-pbt = { workspace = true }
+
+[features]
+default = []
+navidrome-demo = []

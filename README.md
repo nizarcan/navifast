@@ -221,10 +221,11 @@ Spotify in normal use. See [privacy](docs/_reference/privacy.md).
 | --- | --- |
 | `src/entrypoint.rs`, `src/navifast.rs` | Application launch and command handling |
 | `src/ui/desktop/` | Active Rune views |
-| `src/app/navidrome.rs`, `src/app/navidrome/` | Navidrome state, actions and desktop integration |
-| `src/navidrome/` | OpenSubsonic requests, streaming and local playback |
-| `src/eq.rs`, `src/limiter.rs`, `src/vis.rs` | Shared audio processing and visualizers |
-| `src/settings.rs`, `src/theme/`, `src/i18n.rs`, `assets/` | Shared preferences, themes, translations and assets |
+| `src/app/navidrome/desktop.rs`, `src/app/navidrome/desktop/` | Rune desktop integration |
+| `crates/navifast-core/src/app/navidrome.rs`, `crates/navifast-core/src/app/navidrome/` | Navidrome controller state and actions (Rune-free) |
+| `crates/navifast-core/src/navidrome/` | OpenSubsonic requests, streaming and local playback |
+| `crates/navifast-core/src/eq.rs`, `limiter.rs`, `vis.rs` | Shared audio processing and visualizers |
+| `crates/navifast-core/src/settings.rs`, `theme/`, `i18n.rs`, `assets/` | Shared preferences, themes, translations and assets |
 | Other `src/ui/` modules | Shared layout, icon and visualizer helpers |
 | `tests/`, `examples/` | Regression coverage and development utilities |
 | `packaging/`, `.github/` | Current installers, release automation and CI |

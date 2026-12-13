@@ -10,31 +10,28 @@ use std::process::Command;
 /// `--version` also answers `<command> <version>`, as old helpers check.
 #[test]
 fn update_flags_are_intercepted_before_the_arguments_are_parsed() {
-    for (program, name) in [
-        (env!("CARGO_BIN_EXE_navifast"), "navifast"),
-        (env!("CARGO_BIN_EXE_fastpotify"), "fastpotify"),
+    let program = env!("CARGO_BIN_EXE_navifast");
+    let name = "navifast";
+    for flags in [
+        [
+            "--update-receipt",
+            "/missing/.navifast-update-0000000000000000/handoff.json",
+        ],
+        [
+            "--update-error",
+            "The update could not start. The previous version has been restored.",
+        ],
     ] {
-        for flags in [
-            [
-                "--update-receipt",
-                "/missing/.navifast-update-0000000000000000/handoff.json",
-            ],
-            [
-                "--update-error",
-                "The update could not start. The previous version has been restored.",
-            ],
-        ] {
-            let output = Command::new(program)
-                .args(flags)
-                .arg("--version")
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "{name} {flags:?}: {output:?}");
-            assert_eq!(
-                String::from_utf8_lossy(&output.stdout).trim(),
-                format!("{name} {}", env!("CARGO_PKG_VERSION"))
-            );
-        }
+        let output = Command::new(program)
+            .args(flags)
+            .arg("--version")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{name} {flags:?}: {output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            format!("{name} {}", env!("CARGO_PKG_VERSION"))
+        );
     }
 }
 

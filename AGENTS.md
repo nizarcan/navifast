@@ -17,11 +17,13 @@ These instructions add implementation constraints for coding agents.
 
 - Build Navidrome views in `src/ui/desktop/`. Route Rune control actions
   through `src/app/navidrome/desktop.rs` to the controller in
-  `src/app/navidrome.rs`. Use `navidrome-demo` for deterministic Rune coverage
-  and screenshots. Do not reintroduce the retired egui/Fastframe demo or
-  Spotify service dependencies.
-- Run Navidrome requests in `src/navidrome/backend.rs` and playback in
-  `src/navidrome/player.rs`. Keep blocking work off the UI thread.
+  `crates/navifast-core/src/app/navidrome.rs`. Use `navidrome-demo` for
+  deterministic Rune coverage and screenshots. Do not reintroduce the retired
+  egui/Fastframe demo or Spotify service dependencies.
+- Run Navidrome requests in `crates/navifast-core/src/navidrome/backend.rs` and
+  playback in `crates/navifast-core/src/navidrome/player.rs`. Keep blocking work
+  off the UI thread. Keep `crates/navifast-core` free of `rune` and `wgpu` so
+  backend, audio, and controller tests compile and link without the renderer.
 - Keep platform integrations behind target-specific modules or `cfg` blocks.
   A fix for one platform must keep the other two targets compiling.
 - Settings and state files must remain readable, backward compatible, and
@@ -41,12 +43,14 @@ These instructions add implementation constraints for coding agents.
 Read `docs/_reference/how-it-connects.md` before changing authentication,
 server requests, credential storage or network behaviour. Read
 `docs/_reference/queue.md` before touching the queue: its rules are the
-contract, and the queue/transport tests in `src/navidrome/queue.rs` and
-`src/app/navidrome/queue.rs` enforce them. Read the
+contract, and the queue/transport tests in
+`crates/navifast-core/src/navidrome/queue.rs` and
+`crates/navifast-core/src/app/navidrome/queue.rs` enforce them. Read the
 nearby module tests before changing a state machine or API fallback.
 
 Follow Navidrome/OpenSubsonic documentation and the implemented capabilities
-in `src/navidrome/`. Do not infer capabilities from the historical upstream client.
+in `crates/navifast-core/src/navidrome/`. Do not infer capabilities from the
+historical upstream client.
 
 The interface is optimistic, always. A control shows its result the
 moment it is used: a double-clicked song is the playing song, Next pops

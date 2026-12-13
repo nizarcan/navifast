@@ -16,11 +16,6 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # CI runs no debugger. Line tables keep file and line numbers in test
-  # backtraces at a fraction of full debug info, so every job's cache entry
-  # fits in the repository's ten gigabytes of Actions cache at once. Over that
-  # limit, each save evicted the entry another job's next build needed.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
   # Shared incremental state saves a second entry per job, only to speed up
   # the one crate that every push changes anyway. The cached dependencies are
   # what the cache is for; keep it to them.
@@ -55,7 +50,7 @@ jobs:
       # the next build wanted.
       - uses: jdx/mr-boxington-action@v1
         with:
-          cache-generation: quality-v2
+          cache-generation: quality-v3
       - name: Formatting
         run: cargo fmt --all --check
       - name: Flatpak release metadata regression tests
@@ -105,7 +100,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
       - uses: jdx/mr-boxington-action@v1
         with:
-          cache-generation: test-v2
+          cache-generation: test-v3
       # Native previews exercise the shipping Rune views without a display.
       - name: Tests (default features)
         run: mbx test --locked --all-targets

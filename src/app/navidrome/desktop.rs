@@ -136,23 +136,6 @@ pub(crate) struct State {
     pub(crate) queue_offset: Live<f32>,
 }
 
-impl App {
-    pub(crate) fn page_songs(&self) -> Option<&[crate::navidrome::api::Song]> {
-        use crate::navidrome::api::Collection;
-        match self.presentation.page() {
-            Page::Songs | Page::Genre(_) => {
-                self.browse.current().map(super::browse::Listing::songs)
-            }
-            Page::Album(_) => self.album.as_ref().map(|a| a.song.as_slice()),
-            Page::Download(_) => Some(&self.downloads.songs),
-            Page::Playlist(_) => match self.presentation.navidrome_search.collection.get() {
-                Some(Collection::Playlist { songs, .. }) => Some(songs),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-}
 impl State {
     pub(crate) fn open_stats_song(&mut self, page: Page, id: String, tx: &mut Tx) {
         self.dispatch(Action::Open(page.clone()), tx);
@@ -458,10 +441,8 @@ impl State {
         #[cfg(feature = "navidrome-demo")]
         if state.queue_open && flags.iter().any(|flag| flag.starts_with("queue")) {
             if flags.contains(&"queue-empty") {
-                state.app.transport = super::Transport {
-                    paused: true,
-                    ..Default::default()
-                };
+                state.app.transport = super::Transport::default();
+                state.app.transport.paused = true;
             } else {
                 let songs = state.app.albums[1].song.iter().take(2).cloned().collect();
                 state

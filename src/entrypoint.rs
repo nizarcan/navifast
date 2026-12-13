@@ -1,12 +1,12 @@
 // Shared by the Navifast command and its Fastpotify compatibility command.
 
-use navifast::{app, paths, single_instance};
+use crate::{app, logging, paths, single_instance, updates};
 
 use clap::{CommandFactory, FromArgMatches, Parser};
 
 /// A native Navidrome client.
 #[derive(Debug, Parser)]
-#[command(name = env!("CARGO_BIN_NAME"), version, about)]
+#[command(name = "navifast", version, about)]
 struct Cli {
     /// A command for the running instance; without one, the app starts.
     #[command(subcommand)]
@@ -257,13 +257,13 @@ fn print_line(line: &str) -> i32 {
     }
 }
 
-pub(crate) fn run() -> Result<(), String> {
+pub fn run() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     configure_pulseaudio_properties();
     // First of all: `--apply-update <job>` makes this process the update
     // helper, which installs and exits; otherwise the receipt and error an
     // update relaunch carries are taken out of the arguments.
-    let launch = navifast::updates::intercept();
+    let launch = updates::intercept();
     // Follow the invoked command, including the Linux package's navifast
     // symlink. Old updaters execute a file named fastpotify and require its
     // original --version output; both commands otherwise start the same app.
@@ -334,7 +334,7 @@ pub(crate) fn run() -> Result<(), String> {
             },
             |dirs| {
                 let _ = dirs.ensure();
-                navifast::logging::init(&dirs.log_file(), cli.verbose);
+                logging::init(&dirs.log_file(), cli.verbose);
             },
         )
     }
