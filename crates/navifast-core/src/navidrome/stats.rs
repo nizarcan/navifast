@@ -1,8 +1,5 @@
 //! Account song counts, aggregated on the library worker with bounded storage.
-use super::{
-    api::{Client, PAGE_SIZE, Song},
-    browse::{Items, Query},
-};
+use super::api::{Client, PAGE_SIZE, Song};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug)]
@@ -104,55 +101,93 @@ impl Aggregate {
             }
             let album_id = song.album_id.filter(|id| !id.is_empty());
             if let Some(id) = &album_id {
-                let album = self.albums.entry(id.clone()).or_insert_with(|| Entry {
-                    id: id.clone(),
-                    name: song.album.clone(),
-                    byline: String::new(),
-                    album_id: None,
-                    plays: 0,
-                });
-                album.plays += plays;
+                if let Some(album) = self.albums.get_mut(id.as_str()) {
+                    album.plays += plays;
+                } else {
+                    self.albums.insert(
+                        id.clone(),
+                        Entry {
+                            id: id.clone(),
+                            name: song.album.clone(),
+                            byline: String::new(),
+                            album_id: None,
+                            plays,
+                        },
+                    );
+                }
             } else {
                 self.summary.partial_destinations = true;
             }
-            let mut credits: Vec<_> = song
-                .credits
-                .artists
-                .iter()
-                .filter_map(|a| {
-                    a.id.as_deref()
-                        .filter(|id| !id.is_empty())
-                        .map(|id| (id, a.name.as_str()))
-                })
-                .collect();
-            if !credits.is_empty() && credits.len() < song.credits.artists.len() {
-                self.summary.partial_destinations = true;
-            }
-            if credits.is_empty()
-                && let Some(id) = song
+            let add_artist = |artists: &mut HashMap<String, Entry>, id: &str, name: &str| {
+                if let Some(entry) = artists.get_mut(id) {
+                    entry.plays += plays;
+                } else {
+                    artists.insert(
+                        id.to_owned(),
+                        Entry {
+                            id: id.to_owned(),
+                            name: name.to_owned(),
+                            byline: String::new(),
+                            album_id: None,
+                            plays,
+                        },
+                    );
+                }
+            };
+            // Fast-path single-artist songs without allocating or sorting a Vec.
+            if song.credits.artists.len() <= 1 {
+                let credit = song
                     .credits
-                    .artist_id
-                    .as_deref()
-                    .filter(|id| !id.is_empty())
-            {
-                credits.push((id, &song.artist));
-            }
-            if credits.is_empty() {
-                self.summary.partial_destinations = true;
-            }
-            credits.sort_unstable_by_key(|(id, _)| *id);
-            credits.dedup_by_key(|(id, _)| *id);
-            for (id, name) in credits {
-                self.artists
-                    .entry(id.into())
-                    .or_insert_with(|| Entry {
-                        id: id.into(),
-                        name: name.into(),
-                        byline: String::new(),
-                        album_id: None,
-                        plays: 0,
+                    .artists
+                    .first()
+                    .and_then(|a| {
+                        a.id.as_deref()
+                            .filter(|id| !id.is_empty())
+                            .map(|id| (id, a.name.as_str()))
                     })
-                    .plays += plays;
+                    .or_else(|| {
+                        song.credits
+                            .artist_id
+                            .as_deref()
+                            .filter(|id| !id.is_empty())
+                            .map(|id| (id, song.artist.as_str()))
+                    });
+                if let Some((id, name)) = credit {
+                    add_artist(&mut self.artists, id, name);
+                } else {
+                    self.summary.partial_destinations = true;
+                }
+            } else {
+                let mut credits: Vec<_> = song
+                    .credits
+                    .artists
+                    .iter()
+                    .filter_map(|a| {
+                        a.id.as_deref()
+                            .filter(|id| !id.is_empty())
+                            .map(|id| (id, a.name.as_str()))
+                    })
+                    .collect();
+                if !credits.is_empty() && credits.len() < song.credits.artists.len() {
+                    self.summary.partial_destinations = true;
+                }
+                if credits.is_empty()
+                    && let Some(id) = song
+                        .credits
+                        .artist_id
+                        .as_deref()
+                        .filter(|id| !id.is_empty())
+                {
+                    credits.push((id, &song.artist));
+                }
+                if credits.is_empty() {
+                    self.summary.partial_destinations = true;
+                }
+                credits.sort_unstable_by_key(|(id, _)| *id);
+                credits.dedup_by_key(|(id, _)| *id);
+                for (id, name) in credits {
+                    add_artist(&mut self.artists, id, name);
+                }
             }
             rank(
                 &mut self.summary.songs,
@@ -180,14 +215,14 @@ impl Aggregate {
     }
 }
 
+const STATS_PAGE_SIZE: usize = 500;
+
 impl Client {
     pub async fn listening_stats(&self) -> Result<Summary, String> {
         let mut aggregate = Aggregate::default();
         let mut offset = 0;
         loop {
-            let Items::Songs(songs) = self.browse(&Query::Songs, offset).await? else {
-                unreachable!()
-            };
+            let songs = self.browse_songs_page(offset, STATS_PAGE_SIZE).await?;
             let count = songs.len();
             let added = aggregate.page(songs)?;
             if count < PAGE_SIZE {

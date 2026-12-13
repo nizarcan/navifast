@@ -143,13 +143,26 @@ impl App {
 
     fn start_search(&mut self) {
         self.presentation.search.typed_at = None;
-        self.request_search_part(SearchPart::Catalogue);
-        self.request_search_part(SearchPart::Playlists);
+        self.request_search_part(SearchPart::Catalogue, false);
+        self.request_search_part(SearchPart::Playlists, false);
     }
 
-    fn request_search_part(&mut self, part: SearchPart) {
+    fn request_search_part(&mut self, part: SearchPart, force_network: bool) {
         let search = &self.presentation.search;
         if search.committed.is_empty() {
+            return;
+        }
+        if part == SearchPart::Playlists
+            && !force_network
+            && let Some(list) = self.presentation.navidrome_playlists.list.get()
+        {
+            let needle = search.committed.to_lowercase();
+            let matched = list
+                .iter()
+                .filter(|item| item.name.to_lowercase().contains(&needle))
+                .cloned()
+                .collect();
+            self.presentation.navidrome_search.playlists = Loadable::Loaded(matched);
             return;
         }
         let state = &mut self.presentation.navidrome_search;
@@ -233,7 +246,7 @@ impl App {
                     self.submit_query();
                 }
             }
-            Action::Retry(part) => self.request_search_part(part),
+            Action::Retry(part) => self.request_search_part(part, true),
             Action::Activate(hit) => {
                 self.submit_query();
                 let state = &self.presentation.navidrome_search;

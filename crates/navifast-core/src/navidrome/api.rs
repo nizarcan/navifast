@@ -970,8 +970,10 @@ impl Client {
         #[serde(rename_all = "camelCase")]
         struct Track {
             id: String,
-            #[serde(flatten)]
-            credits: ArtistCredits,
+            #[serde(default)]
+            artist_id: Option<String>,
+            #[serde(default)]
+            artists: Vec<ArtistCredit>,
             album_id: Option<String>,
             #[serde(default)]
             album: String,
@@ -984,12 +986,28 @@ impl Client {
             #[serde(default)]
             song: Vec<Track>,
         }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Body {
+            status: Option<String>,
+            error: Option<SubsonicError>,
+            search_result3: Option<Results>,
+        }
+        impl SubsonicBody for Body {
+            fn status(&self) -> Option<&str> {
+                self.status.as_deref()
+            }
+            fn error_code(&self) -> Option<u64> {
+                self.error.as_ref().and_then(|e| e.code)
+            }
+        }
+        const MAX_APPEARANCE_PAGES: usize = 20;
         let mut releases = Vec::new();
         let mut offset = 0;
         let mut page_starts = HashSet::new();
-        loop {
-            let body = self
-                .request(
+        for _ in 0..MAX_APPEARANCE_PAGES {
+            let body: Body = self
+                .checked_request_typed(
                     "search3",
                     &[
                         ("query", name.into()),
@@ -999,12 +1017,11 @@ impl Client {
                         ("albumCount", "0".into()),
                     ],
                 )
-                .await?;
-            let results: Results = decode(
-                body.get("searchResult3")
-                    .cloned()
-                    .ok_or("The server returned no search results object.")?,
-            )?;
+                .await
+                .map_err(|e| e.to_string())?;
+            let results = body
+                .search_result3
+                .ok_or("The server returned no search results object.")?;
             let count = results.song.len();
             let Some(first) = results.song.first() else {
                 break;
@@ -1013,12 +1030,16 @@ impl Client {
                 break;
             }
             for track in results.song {
+                let credits = ArtistCredits {
+                    artist_id: track.artist_id,
+                    artists: track.artists,
+                };
                 let Some(album_id) = track.album_id else {
                     continue;
                 };
                 if album_id.trim().is_empty()
                     || track.album.trim().is_empty()
-                    || !track.credits.contains_id(id)
+                    || !credits.contains_id(id)
                     || track
                         .album_artists
                         .iter()
