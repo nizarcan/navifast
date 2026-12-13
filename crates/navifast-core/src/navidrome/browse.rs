@@ -72,16 +72,27 @@ impl Client {
             #[serde(default)]
             index: Vec<Index>,
         }
-        let body = self
-            .checked_request("getArtists", &[])
+        #[derive(Deserialize)]
+        struct Body {
+            status: Option<String>,
+            error: Option<super::api::SubsonicError>,
+            artists: Option<Indexes>,
+        }
+        impl super::api::SubsonicBody for Body {
+            fn status(&self) -> Option<&str> {
+                self.status.as_deref()
+            }
+            fn error_code(&self) -> Option<u64> {
+                self.error.as_ref().and_then(|e| e.code)
+            }
+        }
+        let body: Body = self
+            .checked_request_typed("getArtists", &[])
             .await
             .map_err(|e| e.to_string())?;
-        let indexes: Indexes = decode(
-            body.get("artists")
-                .filter(|v| v.is_object())
-                .cloned()
-                .ok_or("The server returned no library results object.")?,
-        )?;
+        let indexes = body
+            .artists
+            .ok_or("The server returned no library results object.")?;
         let artists: Vec<_> = indexes
             .index
             .into_iter()
@@ -127,29 +138,65 @@ impl Client {
                 ("getAlbumList2", "albumList2", "album")
             }
         };
-        let body = self
-            .checked_request(endpoint, &params)
-            .await
-            .map_err(|e| e.to_string())?;
-        if *query == Query::Songs
-            && body.get("openSubsonic").and_then(|v| v.as_bool()) != Some(true)
-        {
-            return Err("This server does not advertise OpenSubsonic all-song browsing. You can still browse albums and genres.".into());
-        }
-        let group = body
-            .get(container)
-            .filter(|v| v.is_object())
-            .ok_or("The server returned no library results object.")?;
-        let values = group
-            .get(field)
-            .filter(|v| !v.is_null())
-            .cloned()
-            .unwrap_or_else(|| serde_json::json!([]));
         let items = match query {
-            Query::Songs | Query::GenreSongs(_) => Items::Songs(decode(values)?),
-            Query::GenreAlbums(_) | Query::Albums(_) => Items::Albums(decode(values)?),
-            Query::Genres => Items::Genres(decode(values)?),
-            Query::Artists => Items::Artists(decode(values)?),
+            Query::Songs => {
+                #[derive(Deserialize)]
+                struct Songs {
+                    #[serde(default)]
+                    song: Option<Vec<Song>>,
+                }
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Body {
+                    status: Option<String>,
+                    error: Option<super::api::SubsonicError>,
+                    open_subsonic: Option<bool>,
+                    search_result3: Option<Songs>,
+                }
+                impl super::api::SubsonicBody for Body {
+                    fn status(&self) -> Option<&str> {
+                        self.status.as_deref()
+                    }
+                    fn error_code(&self) -> Option<u64> {
+                        self.error.as_ref().and_then(|e| e.code)
+                    }
+                }
+                let body: Body = self
+                    .checked_request_typed(endpoint, &params)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if body.open_subsonic != Some(true) {
+                    return Err("This server does not advertise OpenSubsonic all-song browsing. You can still browse albums and genres.".into());
+                }
+                let songs = body
+                    .search_result3
+                    .ok_or("The server returned no library results object.")?
+                    .song
+                    .unwrap_or_default();
+                Items::Songs(songs)
+            }
+            _ => {
+                let mut body = self
+                    .checked_request(endpoint, &params)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let mut group = body
+                    .as_object_mut()
+                    .and_then(|map| map.remove(container))
+                    .filter(|v| v.is_object())
+                    .ok_or("The server returned no library results object.")?;
+                let values = group
+                    .as_object_mut()
+                    .and_then(|map| map.remove(field))
+                    .filter(|v| !v.is_null())
+                    .unwrap_or_else(|| serde_json::json!([]));
+                match query {
+                    Query::GenreSongs(_) => Items::Songs(decode(values)?),
+                    Query::GenreAlbums(_) | Query::Albums(_) => Items::Albums(decode(values)?),
+                    Query::Genres => Items::Genres(decode(values)?),
+                    Query::Songs | Query::Artists => unreachable!(),
+                }
+            }
         };
         if *query != Query::Genres && items.len() > PAGE_SIZE {
             return Err("The server returned more items than the requested page size.".into());

@@ -85,8 +85,84 @@ pub struct ArtistCredit {
     pub name: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct SongWire {
+    id: String,
+    #[serde(default)]
+    play_count: Option<u64>,
+    #[serde(default)]
+    user_rating: Option<u8>,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    artist: String,
+    #[serde(default)]
+    artist_id: Option<String>,
+    #[serde(default)]
+    artists: Vec<ArtistCredit>,
+    #[serde(default)]
+    album_artists: Vec<ArtistCredit>,
+    #[serde(default)]
+    album: String,
+    #[serde(default)]
+    album_id: Option<String>,
+    #[serde(default)]
+    cover_art: Option<String>,
+    #[serde(default)]
+    duration: f64,
+    #[serde(default)]
+    suffix: String,
+    #[serde(default)]
+    size: Option<u64>,
+    #[serde(default)]
+    track: u32,
+    #[serde(default)]
+    disc_number: u32,
+    #[serde(default)]
+    bit_rate: Option<u32>,
+    #[serde(default)]
+    sampling_rate: Option<u32>,
+    #[serde(default)]
+    bit_depth: Option<u32>,
+    #[serde(default)]
+    channel_count: Option<u32>,
+    #[serde(default)]
+    replay_gain: Option<ReplayGain>,
+}
+
+impl From<SongWire> for Song {
+    fn from(wire: SongWire) -> Self {
+        Self {
+            id: wire.id,
+            play_count: wire.play_count,
+            user_rating: wire.user_rating,
+            title: wire.title,
+            artist: wire.artist,
+            credits: ArtistCredits {
+                artist_id: wire.artist_id,
+                artists: wire.artists,
+            },
+            album_artists: wire.album_artists,
+            album: wire.album,
+            album_id: wire.album_id,
+            cover_art: wire.cover_art,
+            duration: wire.duration,
+            suffix: wire.suffix,
+            size: wire.size,
+            track: wire.track,
+            disc_number: wire.disc_number,
+            bit_rate: wire.bit_rate,
+            sampling_rate: wire.sampling_rate,
+            bit_depth: wire.bit_depth,
+            channel_count: wire.channel_count,
+            replay_gain: wire.replay_gain,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", from = "SongWire")]
 pub struct Song {
     pub id: String,
     #[serde(default)]
@@ -138,8 +214,54 @@ pub struct ReplayGain {
     pub album_peak: Option<f64>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct AlbumWire {
+    id: String,
+    #[serde(default)]
+    user_rating: Option<u8>,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    artist: String,
+    #[serde(default)]
+    artist_id: Option<String>,
+    #[serde(default)]
+    artists: Vec<ArtistCredit>,
+    #[serde(default)]
+    cover_art: Option<String>,
+    #[serde(default)]
+    song_count: u32,
+    #[serde(default)]
+    release_types: Vec<String>,
+    #[serde(default)]
+    year: u32,
+    #[serde(default)]
+    song: Vec<Song>,
+}
+
+impl From<AlbumWire> for Album {
+    fn from(wire: AlbumWire) -> Self {
+        Self {
+            id: wire.id,
+            user_rating: wire.user_rating,
+            name: wire.name,
+            artist: wire.artist,
+            credits: ArtistCredits {
+                artist_id: wire.artist_id,
+                artists: wire.artists,
+            },
+            cover_art: wire.cover_art,
+            song_count: wire.song_count,
+            release_types: wire.release_types,
+            year: wire.year,
+            song: wire.song,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", from = "AlbumWire")]
 pub struct Album {
     pub id: String,
     #[serde(default)]
@@ -451,10 +573,10 @@ impl Client {
             .await
     }
 
-    async fn checked_response(
+    async fn checked_response_bytes(
         &self,
         request: reqwest::RequestBuilder,
-    ) -> Result<serde_json::Value, RequestError> {
+    ) -> Result<Vec<u8>, RequestError> {
         if self.offline {
             return Err(RequestError::Unsent(
                 "Working offline. Reconnect to use your server.".into(),
@@ -486,7 +608,10 @@ impl Client {
                 "The request was redirected. Use your server's final URL.".into(),
             ));
         }
-        let mut bytes = Vec::new();
+        let capacity = response
+            .content_length()
+            .map_or(0, |n| (n as usize).min(MAX_JSON));
+        let mut bytes = Vec::with_capacity(capacity);
         while let Some(chunk) = response
             .chunk()
             .await
@@ -499,7 +624,47 @@ impl Client {
             }
             bytes.extend_from_slice(&chunk);
         }
+        Ok(bytes)
+    }
+
+    async fn checked_response(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<serde_json::Value, RequestError> {
+        let bytes = self.checked_response_bytes(request).await?;
         envelope(&bytes)
+    }
+
+    /// Deserialize a Subsonic response directly from UTF-8 bytes without building
+    /// an intermediate `serde_json::Value` DOM or cloning response subtrees.
+    pub(super) async fn checked_request_typed<T: SubsonicBody>(
+        &self,
+        endpoint: &str,
+        params: &[(&str, String)],
+    ) -> Result<T, RequestError> {
+        let bytes = self
+            .checked_response_bytes(self.http.get(self.url(endpoint, params)))
+            .await?;
+        #[derive(Deserialize)]
+        struct Outer<B> {
+            #[serde(rename = "subsonic-response")]
+            response: Option<B>,
+        }
+        match serde_json::from_slice::<Outer<T>>(&bytes) {
+            Ok(Outer {
+                response: Some(body),
+            }) => {
+                check_status(body.status(), body.error_code())?;
+                Ok(body)
+            }
+            _ => {
+                // Fall back to the generic envelope check to preserve exact protocol error messages.
+                envelope(&bytes)?;
+                Err(RequestError::Unconfirmed(
+                    "The server returned unexpected music metadata.".into(),
+                ))
+            }
+        }
     }
 
     /// Discover once per authenticated client; canceled/failed requests may retry.
@@ -540,37 +705,88 @@ impl Client {
     }
 
     pub async fn album(&self, id: &str) -> Result<Album, String> {
-        let body = self.request("getAlbum", &[("id", id.into())]).await?;
-        decode(
-            body.get("album")
-                .cloned()
-                .ok_or("The server returned no album.")?,
-        )
+        #[derive(Deserialize)]
+        struct Body {
+            status: Option<String>,
+            error: Option<SubsonicError>,
+            album: Option<Album>,
+        }
+        impl SubsonicBody for Body {
+            fn status(&self) -> Option<&str> {
+                self.status.as_deref()
+            }
+            fn error_code(&self) -> Option<u64> {
+                self.error.as_ref().and_then(|e| e.code)
+            }
+        }
+        let body: Body = self
+            .checked_request_typed("getAlbum", &[("id", id.into())])
+            .await
+            .map_err(|e| e.to_string())?;
+        body.album
+            .ok_or_else(|| "The server returned no album.".into())
     }
 
     /// Only a protocol-level missing item can remove a saved queue row.
     pub async fn song(&self, id: &str) -> Result<Option<Song>, String> {
-        match self.checked_request("getSong", &[("id", id.into())]).await {
+        #[derive(Deserialize)]
+        struct Body {
+            status: Option<String>,
+            error: Option<SubsonicError>,
+            song: Option<Song>,
+        }
+        impl SubsonicBody for Body {
+            fn status(&self) -> Option<&str> {
+                self.status.as_deref()
+            }
+            fn error_code(&self) -> Option<u64> {
+                self.error.as_ref().and_then(|e| e.code)
+            }
+        }
+        match self
+            .checked_request_typed::<Body>("getSong", &[("id", id.into())])
+            .await
+        {
             Ok(body) => {
-                let song: Song = serde_json::from_value(body["song"].clone())
-                    .map_err(|_| "The server returned an invalid song.")?;
+                let song = body
+                    .song
+                    .ok_or_else(|| "The server returned an invalid song.".to_owned())?;
                 if song.id != id || !song.duration.is_finite() || song.duration < 0.0 {
                     return Err("The server returned an invalid song.".into());
                 }
                 Ok(Some(song))
             }
             Err(RequestError::Missing) => Ok(None),
+            Err(RequestError::Unconfirmed(msg))
+                if msg == "The server returned unexpected music metadata." =>
+            {
+                Err("The server returned an invalid song.".into())
+            }
             Err(error) => Err(error.to_string()),
         }
     }
 
     pub async fn favorites(&self) -> Result<Catalogue, String> {
-        let body = self.request("getStarred2", &[]).await?;
-        decode(
-            body.get("starred2")
-                .cloned()
-                .ok_or("The server returned no favorites list.")?,
-        )
+        #[derive(Deserialize)]
+        struct Body {
+            status: Option<String>,
+            error: Option<SubsonicError>,
+            starred2: Option<Catalogue>,
+        }
+        impl SubsonicBody for Body {
+            fn status(&self) -> Option<&str> {
+                self.status.as_deref()
+            }
+            fn error_code(&self) -> Option<u64> {
+                self.error.as_ref().and_then(|e| e.code)
+            }
+        }
+        let body: Body = self
+            .checked_request_typed("getStarred2", &[])
+            .await
+            .map_err(|e| e.to_string())?;
+        body.starred2
+            .ok_or_else(|| "The server returned no favorites list.".into())
     }
 
     pub async fn set_favorite(
@@ -588,12 +804,27 @@ impl Client {
     }
 
     pub async fn search(&self, query: &str) -> Result<Catalogue, String> {
-        let body = self.request("search3", &[("query", query.into())]).await?;
-        decode(
-            body.get("searchResult3")
-                .cloned()
-                .ok_or("The server returned no search results object.")?,
-        )
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Body {
+            status: Option<String>,
+            error: Option<SubsonicError>,
+            search_result3: Option<Catalogue>,
+        }
+        impl SubsonicBody for Body {
+            fn status(&self) -> Option<&str> {
+                self.status.as_deref()
+            }
+            fn error_code(&self) -> Option<u64> {
+                self.error.as_ref().and_then(|e| e.code)
+            }
+        }
+        let body: Body = self
+            .checked_request_typed("search3", &[("query", query.into())])
+            .await
+            .map_err(|e| e.to_string())?;
+        body.search_result3
+            .ok_or_else(|| "The server returned no search results object.".into())
     }
 
     pub async fn matching_playlists(&self, query: &str) -> Result<Vec<NamedItem>, String> {
@@ -621,22 +852,50 @@ impl Client {
             #[serde(default)]
             playlist: Vec<Playlist>,
         }
-        let body = self.request("getPlaylists", &[]).await?;
-        let playlists: Playlists = decode(
-            body.get("playlists")
-                .cloned()
-                .ok_or("The server returned no playlist list.")?,
-        )?;
-        Ok(playlists.playlist)
+        #[derive(Deserialize)]
+        struct Body {
+            status: Option<String>,
+            error: Option<SubsonicError>,
+            playlists: Option<Playlists>,
+        }
+        impl SubsonicBody for Body {
+            fn status(&self) -> Option<&str> {
+                self.status.as_deref()
+            }
+            fn error_code(&self) -> Option<u64> {
+                self.error.as_ref().and_then(|e| e.code)
+            }
+        }
+        let body: Body = self
+            .checked_request_typed("getPlaylists", &[])
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(body
+            .playlists
+            .ok_or("The server returned no playlist list.")?
+            .playlist)
     }
 
     pub async fn playlist(&self, id: &str) -> Result<Playlist, String> {
-        let body = self.request("getPlaylist", &[("id", id.into())]).await?;
-        let mut playlist: Playlist = decode(
-            body.get("playlist")
-                .cloned()
-                .ok_or("The server returned no playlist.")?,
-        )?;
+        #[derive(Deserialize)]
+        struct Body {
+            status: Option<String>,
+            error: Option<SubsonicError>,
+            playlist: Option<Playlist>,
+        }
+        impl SubsonicBody for Body {
+            fn status(&self) -> Option<&str> {
+                self.status.as_deref()
+            }
+            fn error_code(&self) -> Option<u64> {
+                self.error.as_ref().and_then(|e| e.code)
+            }
+        }
+        let body: Body = self
+            .checked_request_typed("getPlaylist", &[("id", id.into())])
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut playlist = body.playlist.ok_or("The server returned no playlist.")?;
         playlist.id = id.into();
         Ok(playlist)
     }
@@ -650,30 +909,42 @@ impl Client {
             #[serde(default)]
             album: Vec<Album>,
         }
-        let (endpoint, field) = match kind {
-            CollectionKind::Artist => ("getArtist", "artist"),
-            CollectionKind::Playlist => ("getPlaylist", "playlist"),
-        };
-        let body = self.request(endpoint, &[("id", id.into())]).await?;
-        let value = body
-            .get(field)
-            .cloned()
-            .ok_or("The server returned no collection.")?;
-        Ok(match kind {
+        #[derive(Deserialize)]
+        struct ArtistBody {
+            status: Option<String>,
+            error: Option<SubsonicError>,
+            artist: Option<Artist>,
+        }
+        impl SubsonicBody for ArtistBody {
+            fn status(&self) -> Option<&str> {
+                self.status.as_deref()
+            }
+            fn error_code(&self) -> Option<u64> {
+                self.error.as_ref().and_then(|e| e.code)
+            }
+        }
+        match kind {
             CollectionKind::Artist => {
+                let body: ArtistBody = self
+                    .checked_request_typed("getArtist", &[("id", id.into())])
+                    .await
+                    .map_err(|e| e.to_string())?;
                 let Artist {
                     name,
                     cover_art,
                     album,
-                } = decode(value)?;
-                Collection::Artist {
+                } = body.artist.ok_or("The server returned no collection.")?;
+                Ok(Collection::Artist {
                     name,
                     albums: album,
                     cover_art,
-                }
+                })
             }
-            CollectionKind::Playlist => decode::<Playlist>(value)?.collection(&self.username),
-        })
+            CollectionKind::Playlist => {
+                let playlist = self.playlist(id).await?;
+                Ok(playlist.collection(&self.username))
+            }
+        }
     }
 
     /// Credits may omit artwork. Resolve the server's opaque ID without retaining
@@ -826,9 +1097,13 @@ impl Client {
             .map_err(network_error)?
             .error_for_status()
             .map_err(network_error)?;
-        let mut bytes = Vec::new();
+        const MAX_COVER: usize = 8 * 1024 * 1024;
+        let capacity = response
+            .content_length()
+            .map_or(0, |n| (n as usize).min(MAX_COVER));
+        let mut bytes = Vec::with_capacity(capacity);
         while let Some(chunk) = response.chunk().await.map_err(network_error)? {
-            if bytes.len() + chunk.len() > 8 * 1024 * 1024 {
+            if bytes.len() + chunk.len() > MAX_COVER {
                 return Err("Artwork is too large.".into());
             }
             bytes.extend_from_slice(&chunk);
@@ -916,19 +1191,22 @@ pub(super) fn network_error(error: reqwest::Error) -> String {
     }
 }
 
-fn envelope(bytes: &[u8]) -> Result<serde_json::Value, RequestError> {
-    let json: serde_json::Value = serde_json::from_slice(bytes)
-        .map_err(|_| RequestError::Unconfirmed("The address did not return a Subsonic response. Check the server URL and reverse proxy.".into()))?;
-    let body = json.get("subsonic-response").ok_or_else(|| {
-        RequestError::Unconfirmed("This server did not return a Subsonic response.".into())
-    })?;
-    match body.get("status").and_then(|v| v.as_str()) {
-        Some("ok") => Ok(body.clone()),
-        Some("failed") if body.pointer("/error/code").and_then(|v| v.as_u64()) == Some(70) => {
-            Err(RequestError::Missing)
-        }
+#[derive(Deserialize)]
+pub(super) struct SubsonicError {
+    pub(super) code: Option<u64>,
+}
+
+pub(super) trait SubsonicBody: DeserializeOwned {
+    fn status(&self) -> Option<&str>;
+    fn error_code(&self) -> Option<u64>;
+}
+
+fn check_status(status: Option<&str>, error_code: Option<u64>) -> Result<(), RequestError> {
+    match status {
+        Some("ok") => Ok(()),
+        Some("failed") if error_code == Some(70) => Err(RequestError::Missing),
         Some("failed") => Err(RequestError::Rejected(
-            match body.pointer("/error/code").and_then(|v| v.as_u64()) {
+            match error_code {
                 Some(40..=44) => "Sign-in failed. Check your Navidrome username and password.",
                 Some(50) => "Your account does not have permission for this operation.",
                 _ => "The server could not complete this request.",
@@ -939,6 +1217,22 @@ fn envelope(bytes: &[u8]) -> Result<serde_json::Value, RequestError> {
             "The server returned an invalid response status.".into(),
         )),
     }
+}
+
+fn envelope(bytes: &[u8]) -> Result<serde_json::Value, RequestError> {
+    let mut json: serde_json::Value = serde_json::from_slice(bytes)
+        .map_err(|_| RequestError::Unconfirmed("The address did not return a Subsonic response. Check the server URL and reverse proxy.".into()))?;
+    let body = json
+        .as_object_mut()
+        .and_then(|map| map.remove("subsonic-response"))
+        .ok_or_else(|| {
+            RequestError::Unconfirmed("This server did not return a Subsonic response.".into())
+        })?;
+    check_status(
+        body.get("status").and_then(|v| v.as_str()),
+        body.pointer("/error/code").and_then(|v| v.as_u64()),
+    )?;
+    Ok(body)
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 //! Server album orders and inclusive year ranges.
-use super::api::{Album, Client, PAGE_SIZE, decode};
+use super::api::{Album, Client, PAGE_SIZE};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Order {
@@ -60,21 +60,35 @@ impl Client {
             }
             params.extend([("fromYear", from.to_string()), ("toYear", to.to_string())]);
         }
-        let body = self
-            .checked_request("getAlbumList2", &params)
+        #[derive(serde::Deserialize)]
+        struct AlbumList2 {
+            #[serde(default)]
+            album: Option<Vec<Album>>,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Body {
+            status: Option<String>,
+            error: Option<super::api::SubsonicError>,
+            album_list2: Option<AlbumList2>,
+        }
+        impl super::api::SubsonicBody for Body {
+            fn status(&self) -> Option<&str> {
+                self.status.as_deref()
+            }
+            fn error_code(&self) -> Option<u64> {
+                self.error.as_ref().and_then(|e| e.code)
+            }
+        }
+        let body: Body = self
+            .checked_request_typed("getAlbumList2", &params)
             .await
             .map_err(|e| e.to_string())?;
-        let group = body
-            .get("albumList2")
-            .filter(|v| v.is_object())
-            .ok_or("The server returned no album list.")?;
-        let albums: Vec<Album> = decode(
-            group
-                .get("album")
-                .filter(|v| !v.is_null())
-                .cloned()
-                .unwrap_or_else(|| serde_json::json!([])),
-        )?;
+        let albums = body
+            .album_list2
+            .ok_or("The server returned no album list.")?
+            .album
+            .unwrap_or_default();
         if albums.len() > PAGE_SIZE || albums.iter().any(|a| a.id.is_empty()) {
             return Err("The server returned an invalid album page.".into());
         }
