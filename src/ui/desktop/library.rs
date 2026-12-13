@@ -171,13 +171,16 @@ pub(super) fn shell(v: &Paint<'_>) -> El {
             queue::panel(v, true).w(queue_width)
         });
     }
-    let body = if !s.app.transport.paused
-        && s.app.presentation.settings.player_bar_vis == crate::settings::PlayerBarVis::Spectrum
-    {
-        body.cache()
-    } else {
-        body
+    let vis_active = match s.app.presentation.settings.player_bar_vis {
+        crate::settings::PlayerBarVis::Spectrum => {
+            (!s.app.transport.paused && s.app.transport.song().is_some()) || !s.analyser.settled()
+        }
+        crate::settings::PlayerBarVis::Waveform => {
+            !s.app.transport.paused && s.app.transport.song().is_some()
+        }
+        crate::settings::PlayerBarVis::Off => false,
     };
+    let body = if vis_active { body.cache() } else { body };
     let mut shell = col()
         .w_full()
         .h_full()

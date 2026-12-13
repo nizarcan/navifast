@@ -506,12 +506,18 @@ impl WideAnalyser {
 /// across the bar's height; like Winamp's, whose sixteen rows span half of
 /// full scale, anything louder than half full scale reaches the edge.
 pub fn scope_line(samples: &[f32], points: usize) -> Vec<f32> {
-    (0..points)
-        .map(|point| {
-            let sample = samples.get(point * SCOPE_STEP).copied().unwrap_or(0.0);
-            (sample * 2.0).clamp(-1.0, 1.0)
-        })
-        .collect()
+    let mut out = Vec::with_capacity(points);
+    scope_line_into(samples, points, &mut out);
+    out
+}
+
+pub fn scope_line_into(samples: &[f32], points: usize, out: &mut Vec<f32>) {
+    out.clear();
+    out.reserve(points);
+    for point in 0..points {
+        let sample = samples.get(point * SCOPE_STEP).copied().unwrap_or(0.0);
+        out.push((sample * 2.0).clamp(-1.0, 1.0));
+    }
 }
 
 /// Winamp's scope reads every seventh sample.

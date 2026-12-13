@@ -640,10 +640,8 @@ impl State {
         state
     }
 
-    pub(crate) fn spectrum_deadline(&self) -> Option<std::time::Instant> {
-        self.next_visual_frame
-            .filter(|(mode, _)| *mode == crate::settings::PlayerBarVis::Spectrum)
-            .map(|(_, t)| t)
+    pub(crate) fn visual_deadline(&self) -> Option<std::time::Instant> {
+        self.next_visual_frame.map(|(_, t)| t)
     }
     pub(crate) fn titlebar_inset(&self) -> f32 {
         #[cfg(target_os = "macos")]
@@ -1085,14 +1083,12 @@ fn poll(s: &mut State, _time: f64, tx: &mut Tx) -> bool {
                 s.app
                     .tap
                     .window_into(points * vis::SCOPE_STEP, vis::LAG, &mut s.samples);
-                s.trace = vis::scope_line(&s.samples, points);
+                vis::scope_line_into(&s.samples, points, &mut s.trace);
                 s.next_visual_frame = Some((mode, now + crate::ui::player_bar::VIS_FRAME));
                 tx.wake_after(crate::ui::player_bar::VIS_FRAME);
-                changed = true;
             }
             _ if !s.trace.is_empty() => {
                 s.trace.clear();
-                changed = true;
             }
             _ => {}
         }

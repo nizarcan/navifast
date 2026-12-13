@@ -457,8 +457,6 @@ pub(super) fn player(v: &Paint<'_>) -> El {
     let height = crate::theme::PLAYER_BAR_HEIGHT;
     let tint = v.s.playing_tint(v.p);
     let fill = tint.map_or(v.p.panel, |t| crate::ui::blend(v.p.panel, t, 0.12));
-    let (low, high) = crate::ui::player_bar::vis_colours(tint.unwrap_or(v.p.accent), v.p.dark);
-    let strength = if v.p.dark { 1. } else { 1.5 };
     let mut panel = col()
         .key("player")
         .h(height)
@@ -472,42 +470,11 @@ pub(super) fn player(v: &Paint<'_>) -> El {
         .w_full()
         .h(height)
         .on_layout(|s: &mut State, r| s.plot_width = r[2]);
-    match a.presentation.settings.player_bar_vis {
-        PlayerBarVis::Spectrum => {
-            plot = plot.child(rune::effect(super::spectrum::MARK).w_full().h_full());
-        }
-        PlayerBarVis::Waveform if v.s.trace.len() >= 2 => {
-            let trace = &v.s.trace;
-            let width = v.s.plot_width.max(1.);
-            let dx = width / (trace.len() - 1) as f32;
-            let point =
-                |i: usize, gain: f32| [i as f32 * dx, height * (0.5 - 0.46 * trace[i] * gain)];
-            let mut shape = rune::Shape::new();
-            for i in 0..trace.len() - 1 {
-                let ink = low.lerp_to_gamma(high, i as f32 / (trace.len() - 1) as f32);
-                shape = shape.fill(
-                    vec![
-                        point(i, 1.),
-                        point(i + 1, 1.),
-                        point(i + 1, 0.),
-                        point(i, 0.),
-                    ],
-                    color(ink.gamma_multiply(0.14 * strength)),
-                );
-            }
-            for start in (0..trace.len() - 1).step_by(8) {
-                let end = (start + 8).min(trace.len() - 1);
-                let ink =
-                    low.lerp_to_gamma(high, (start + end) as f32 / (2 * (trace.len() - 1)) as f32);
-                let line = |gain| (start..=end).map(|i| point(i, gain)).collect::<Vec<_>>();
-                shape = shape.stroke(line(-0.6), 1., color(ink.gamma_multiply(0.18)));
-                for (width, alpha) in crate::ui::player_bar::WAVE_LAYERS {
-                    shape = shape.stroke(line(1.), width, color(ink.gamma_multiply(alpha)));
-                }
-            }
-            plot = plot.shape(shape.view_box(width, height));
-        }
-        _ => {}
+    if matches!(
+        a.presentation.settings.player_bar_vis,
+        PlayerBarVis::Spectrum | PlayerBarVis::Waveform
+    ) {
+        plot = plot.child(rune::effect(super::spectrum::MARK).w_full().h_full());
     }
     panel = panel.child(plot);
     panel
