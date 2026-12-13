@@ -248,18 +248,8 @@ impl DecodeJob {
         current.load(Ordering::Acquire) == self.chain
             && self.track.gate.load(Ordering::Acquire) != 0
     }
-    fn send(&self, mut block: Result<Vec<f32>, String>, current: &AtomicU64) -> bool {
-        while self.valid(current) {
-            match self.samples.try_send(block) {
-                Ok(()) => return true,
-                Err(mpsc::TrySendError::Disconnected(_)) => break,
-                Err(mpsc::TrySendError::Full(held)) => {
-                    block = held;
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-            }
-        }
-        false
+    fn send(&self, block: Result<Vec<f32>, String>, current: &AtomicU64) -> bool {
+        self.valid(current) && self.samples.send(block).is_ok()
     }
 }
 fn decode_job(
@@ -469,6 +459,16 @@ fn drain_boundaries(
     }
 }
 
+fn emit_position(play: &Playing, notify: &dyn Fn(Event)) {
+    let samples = play.track.samples.load(Ordering::Relaxed);
+    notify(Event::Position {
+        generation: play.track.generation,
+        seconds: play.track.offset + samples as f64 / (2.0 * f64::from(RATE)),
+        paused: play.sink.is_paused(),
+        started: samples > 0,
+    });
+}
+
 fn output_loop(
     receive: mpsc::Receiver<(u64, Command)>,
     jobs: [mpsc::Sender<DecodeJob>; 2],
@@ -484,7 +484,7 @@ fn output_loop(
     let mut reported = Instant::now();
     let mut listening = super::scrobble::Listening::default();
     loop {
-        if let Some(play) = &mut playing {
+        let active = if let Some(play) = &mut playing {
             drain_boundaries(play, &mut listening, &*notify);
             if play.sink.empty() {
                 // A callback may finish between the first drain and empty().
@@ -495,19 +495,28 @@ fn output_loop(
                     notify(Event::Finished(play.track.generation));
                 }
                 playing = None;
-            } else if reported.elapsed() >= Duration::from_millis(100) {
-                report(&play.track, &mut listening, &*notify);
-                let samples = play.track.samples.load(Ordering::Relaxed);
-                notify(Event::Position {
-                    generation: play.track.generation,
-                    seconds: play.track.offset + samples as f64 / (2.0 * f64::from(RATE)),
-                    paused: play.sink.is_paused(),
-                    started: samples > 0,
-                });
-                reported = Instant::now();
+                false
+            } else if play.sink.is_paused() {
+                false
+            } else {
+                if reported.elapsed() >= Duration::from_millis(100) {
+                    report(&play.track, &mut listening, &*notify);
+                    emit_position(play, &*notify);
+                    reported = Instant::now();
+                }
+                true
             }
-        }
-        match receive.recv_timeout(Duration::from_millis(20)) {
+        } else {
+            false
+        };
+        let next = if active {
+            receive.recv_timeout(Duration::from_millis(20))
+        } else {
+            receive
+                .recv()
+                .map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+        };
+        match next {
             Ok((
                 _,
                 Command::Load {
@@ -661,11 +670,15 @@ fn output_loop(
                 listening.configure(epoch, enabled);
             }
             Ok((_, Command::Pause(paused))) => {
-                if let Some(play) = &playing {
+                if let Some(play) = &mut playing {
                     if paused {
                         play.sink.pause();
+                        drain_boundaries(play, &mut listening, &*notify);
+                        report(&play.track, &mut listening, &*notify);
+                        emit_position(play, &*notify);
                     } else {
                         play.sink.play();
+                        reported = Instant::now();
                     }
                 }
             }

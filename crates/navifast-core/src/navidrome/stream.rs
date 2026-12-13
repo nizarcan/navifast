@@ -212,11 +212,7 @@ impl Download {
                 && self.check().is_ok()
                 && (state.finished || state.blocks.len() >= READ_AHEAD_BLOCKS)
             {
-                state = ahead
-                    .changed
-                    .wait_timeout(state, CANCEL_POLL)
-                    .unwrap_or_else(|p| p.into_inner())
-                    .0;
+                state = ahead.changed.wait(state).unwrap_or_else(|p| p.into_inner());
             }
             if state.stopped || self.check().is_err() {
                 return;

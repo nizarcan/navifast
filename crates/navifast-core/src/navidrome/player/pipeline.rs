@@ -57,9 +57,10 @@ pub(super) struct Preparation {
 impl Preparation {
     pub fn cancel(&self) -> u64 {
         let revision = self.revision.fetch_add(1, Ordering::AcqRel) + 1;
-        if let Some(track) = self.gate.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        if let Some(track) = self.gate.lock().unwrap_or_else(|p| p.into_inner()).take() {
             track.cancel_prepared();
         }
+        self.input.lock().unwrap_or_else(|p| p.into_inner()).take();
         revision
     }
     pub fn put(&self, revision: u64, input: Input) -> bool {
