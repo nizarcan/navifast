@@ -413,7 +413,9 @@ fn expiration_and_clear_preserve_unmanaged_files_and_explicit_downloads() {
     lease.store(0, b"old", Some(3));
     {
         let mut state = f.cache.0.lock().unwrap();
-        state.entries.values_mut().next().unwrap().record.created = 1;
+        let entry = state.entries.values_mut().next().unwrap();
+        entry.record.created = 1;
+        entry.dirty = 1;
     }
     drop(lease);
     std::fs::create_dir(f.root.join("downloads")).unwrap();

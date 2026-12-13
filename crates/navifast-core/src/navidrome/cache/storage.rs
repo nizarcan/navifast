@@ -1,5 +1,6 @@
 use super::{BLOCK, MAX_ENTRIES, Record};
 use std::{
+    collections::HashMap,
     io::{Read, Write},
     path::{Path, PathBuf},
 };
@@ -10,8 +11,30 @@ pub(super) fn hash(value: &str) -> bool {
 pub(super) fn block_path(root: &Path, start: u64) -> PathBuf {
     root.join(format!("{start:016x}.block"))
 }
+/// Disposable cache manifests need atomic replacement, not a synchronous `fsync`
+/// barrier: interrupted manifests are safely discarded on load.
 pub(super) fn manifest(root: &Path, record: &Record) -> std::io::Result<()> {
-    crate::util::write_json_atomic(&root.join("manifest.json"), record, MAX_MANIFEST)
+    let bytes = serde_json::to_vec(record)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    if bytes.len() > MAX_MANIFEST {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "cache manifest exceeds size limit",
+        ));
+    }
+    let temporary = root.join(format!("{:016x}.tmp", rand::random::<u64>()));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    let written = file.write_all(&bytes);
+    drop(file);
+    let result =
+        written.and_then(|()| crate::util::replace_file(&temporary, &root.join("manifest.json")));
+    if result.is_err() {
+        let _ = std::fs::remove_file(temporary);
+    }
+    result
 }
 pub(super) fn write(root: &Path, start: u64, bytes: &[u8]) -> std::io::Result<()> {
     write_with(root, start, |file| file.write_all(bytes))
@@ -75,33 +98,46 @@ pub(super) fn load(root: &Path) -> Result<Vec<(PathBuf, Record)>, String> {
                 .map_err(|_| "Could not remove invalid cached audio. Check folder permissions.")?;
             continue;
         };
-        record.blocks.retain(|start, block| {
-            block.bytes > 0
-                && block.bytes as usize <= BLOCK
-                && hash(&block.sha256)
-                && start.checked_add(u64::from(block.bytes)).is_some()
-                && std::fs::metadata(block_path(&path, *start))
-                    .is_ok_and(|m| m.is_file() && m.len() == u64::from(block.bytes))
-        });
-        // Remove only cache-owned orphan blocks and abandoned temporaries.
+        // Single directory pass validates present block lengths and removes
+        // cache-owned orphan blocks and abandoned temporaries.
+        let mut present = HashMap::with_capacity(record.blocks.len());
         if let Ok(files) = std::fs::read_dir(&path) {
             for file in files.flatten() {
                 let name = file.file_name();
                 let Some(name) = name.to_str() else { continue };
-                if let Some((stem, extension)) = name.split_once('.')
-                    && stem.len() == 16
-                    && stem.bytes().all(|b| b.is_ascii_hexdigit())
-                    && (extension == "tmp"
-                        || (extension == "block"
-                            && u64::from_str_radix(stem, 16)
-                                .is_ok_and(|start| !record.blocks.contains_key(&start))))
-                {
+                let Some((stem, extension)) = name.split_once('.') else {
+                    continue;
+                };
+                if stem.len() != 16 || !stem.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    continue;
+                }
+                if extension == "tmp" {
                     std::fs::remove_file(file.path()).map_err(
                         |_| "Could not remove incomplete cached audio. Check folder permissions.",
                     )?;
+                } else if extension == "block"
+                    && let Ok(start) = u64::from_str_radix(stem, 16)
+                {
+                    let valid_block = record.blocks.get(&start).is_some_and(|block| {
+                        block.bytes > 0
+                            && block.bytes as usize <= BLOCK
+                            && hash(&block.sha256)
+                            && start.checked_add(u64::from(block.bytes)).is_some()
+                            && file
+                                .metadata()
+                                .is_ok_and(|m| m.is_file() && m.len() == u64::from(block.bytes))
+                    });
+                    if valid_block {
+                        present.insert(start, ());
+                    } else {
+                        std::fs::remove_file(file.path()).map_err(|_| {
+                            "Could not remove incomplete cached audio. Check folder permissions."
+                        })?;
+                    }
                 }
             }
         }
+        record.blocks.retain(|start, _| present.contains_key(start));
         if records.len() >= MAX_ENTRIES {
             std::fs::remove_dir_all(&path)
                 .map_err(|_| "Could not remove invalid cached audio. Check folder permissions.")?;
