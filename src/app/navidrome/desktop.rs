@@ -177,6 +177,10 @@ pub(crate) struct State {
     pub(crate) plot_width: f32,
     pub(crate) volume_wheel_points: f32,
     pub(crate) seek_preview: Option<(u64, f64)>,
+    pub(crate) seek_fraction: Live<f32>,
+    pub(crate) seek_knob_offset: Live<[f32; 2]>,
+    pub(crate) seek_percent: Live<f32>,
+    pub(crate) seek_width: Cell<f32>,
     pub(crate) portrait_fade: RefCell<views::artist::PortraitFade>,
     pub(crate) artist_views: HashMap<Page, views::artist::Options>,
     pub(crate) favorite_menu: Option<ItemMenu>,
@@ -486,6 +490,10 @@ impl State {
             plot_width: 0.,
             volume_wheel_points: 0.,
             seek_preview: None,
+            seek_fraction: Live::new(0.),
+            seek_knob_offset: Live::new([0., 0.]),
+            seek_percent: Live::new(0.),
+            seek_width: Cell::new(0.),
             portrait_fade: Default::default(),
             artist_views: Default::default(),
             favorite_menu: None,
@@ -707,6 +715,37 @@ impl State {
 
     pub(crate) fn visual_deadline(&self) -> Option<std::time::Instant> {
         self.next_visual_frame.map(|(_, t)| t)
+    }
+    pub(crate) fn sync_progress(&self, now: std::time::Instant) -> Option<Duration> {
+        let t = &self.app.transport;
+        let duration = t.song().map_or(0., |s| s.duration);
+        let position = self
+            .seek_preview
+            .filter(|(generation, _)| *generation == t.generation)
+            .map_or_else(|| t.display_position(now), |(_, s)| s);
+        let fraction = if duration > 0. {
+            (position / duration).clamp(0., 1.) as f32
+        } else {
+            0.
+        };
+        self.seek_fraction.set(fraction);
+        self.seek_knob_offset
+            .set([fraction * self.seek_width.get(), 0.]);
+        self.seek_percent.set(fraction * 100.);
+        if !t.paused
+            && !t.loading
+            && duration > 0.
+            && self.seek_preview.is_none()
+            && self.window.handle.is_visible()
+        {
+            // Pace live updates to roughly one physical pixel of bar travel so
+            // short tracks animate smoothly at 60 FPS while long tracks sleep longer.
+            let pixels = (f64::from(self.seek_width.get()).max(1.) * 2.).max(1.);
+            let step = (duration / pixels).clamp(1. / 60., 0.25);
+            Some(Duration::from_secs_f64(step))
+        } else {
+            None
+        }
     }
     pub(crate) fn titlebar_inset(&self) -> f32 {
         #[cfg(target_os = "macos")]
@@ -1146,11 +1185,14 @@ fn poll(s: &mut State, _time: f64, tx: &mut Tx) -> bool {
     if let Some(delay) = s.window.delay.take() {
         tx.wake_after(delay);
     }
+    let now = std::time::Instant::now();
+    if let Some(delay) = s.sync_progress(now) {
+        tx.wake_after(delay);
+    }
     if s.window.handle.is_visible() && s.plot_width > 0. {
         let sounding = !s.app.transport.paused && s.app.transport.song().is_some();
         let mode = s.app.presentation.settings.player_bar_vis;
         use crate::{settings::PlayerBarVis, vis};
-        let now = std::time::Instant::now();
         if let Some((previous, deadline)) = s.next_visual_frame
             && previous == mode
             && now < deadline
@@ -1883,5 +1925,45 @@ mod tests {
                 .iter()
                 .any(|a| a == "click")
         );
+    }
+
+    #[test]
+    fn live_progress_interpolates_short_tracks_smoothly_and_rests_when_paused() {
+        let mut rt = runtime("albums", "");
+        rt.frame(0.);
+        let now = std::time::Instant::now();
+        rt.update(|s, _| {
+            let mut song = crate::demo::album(0).song[0].clone();
+            song.duration = 4.0;
+            s.app.transport.queue.start(vec![song], 0);
+            s.app.transport.position = 1.0;
+            s.app.transport.position_at = Some(now);
+            s.app.transport.paused = false;
+            s.app.transport.loading = false;
+            s.seek_width.set(400.0);
+        });
+        let _ = rt.state.sync_progress(now);
+        assert!((rt.state.seek_fraction.get() - 0.25).abs() < 1e-4);
+        assert!((rt.state.seek_knob_offset.get()[0] - 100.0).abs() < 0.05);
+
+        let _ = rt.state.sync_progress(now + Duration::from_millis(100));
+        assert!(
+            (rt.state.seek_fraction.get() - 0.275).abs() < 1e-4,
+            "sub-second interpolation advances smoothly: {}",
+            rt.state.seek_fraction.get()
+        );
+        assert!((rt.state.seek_knob_offset.get()[0] - 110.0).abs() < 0.05);
+
+        // Pausing freezes interpolation and schedules zero wakeups.
+        rt.update(|s, _| {
+            s.app.transport.paused = true;
+            s.app.transport.position_at = None;
+        });
+        assert!(
+            rt.state
+                .sync_progress(now + Duration::from_millis(200))
+                .is_none()
+        );
+        assert!((rt.state.seek_fraction.get() - 0.25).abs() < 1e-4);
     }
 }

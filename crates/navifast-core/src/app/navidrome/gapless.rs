@@ -101,6 +101,7 @@ impl App {
         self.transport.information = None;
         self.transport.position = 0.0;
         self.transport.loading = false;
+        self.transport.position_at = (!self.transport.paused).then(std::time::Instant::now);
         self.transport.error = None;
         self.autoplay.waiting = false;
         self.remember_home_artists();

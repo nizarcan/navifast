@@ -76,6 +76,117 @@ fn slider(
                 ),
         )
 }
+fn seek_slider(v: &Paint<'_>, name: &str, duration: f64, width: f32) -> El {
+    v.s.seek_width.set(width);
+    v.s.sync_progress(std::time::Instant::now());
+    let initial_pct = f64::from(v.s.seek_percent.get());
+    el().key(name)
+        .label(name)
+        .role("slider")
+        .focusable(true)
+        .h(16.)
+        .w(width)
+        .hover_group()
+        .min_w(0.)
+        .center()
+        .range_value(initial_pct, 0., 100.)
+        .live_range_value(&v.s.seek_percent)
+        .range_step(1.)
+        .on_step(move |s: &mut State, dir, _| {
+            if duration <= 0. {
+                return;
+            }
+            let current_pct = (100. * s.app.transport.position / duration).clamp(0., 100.);
+            let next_pct = (current_pct + f64::from(dir)).clamp(0., 100.);
+            s.seek_preview = None;
+            s.app.apply(Service::Seek(next_pct * duration / 100.));
+            s.sync_progress(std::time::Instant::now());
+        })
+        .on_step_limit(move |s: &mut State, end, _| {
+            if duration <= 0. {
+                return;
+            }
+            s.seek_preview = None;
+            s.app.apply(Service::Seek(if end { duration } else { 0. }));
+            s.sync_progress(std::time::Instant::now());
+        })
+        .on_drag(move |s: &mut State, d, tx| {
+            let generation = s.app.transport.generation;
+            if d.phase == rune::Phase::Down {
+                d.data = s.seek_percent.get();
+            }
+            let pct = if d.cancelled() {
+                f64::from(d.data)
+            } else {
+                100. * f64::from((d.x / d.w.max(1.)).clamp(0., 1.))
+            };
+            let t = pct * duration / 100.;
+            if d.cancelled() {
+                s.seek_preview = None;
+                s.sync_progress(std::time::Instant::now());
+                return;
+            }
+            match d.phase {
+                rune::Phase::Up => {
+                    if s.seek_preview.take().is_none_or(|(g, _)| g == generation) {
+                        s.app.apply(Service::Seek(t));
+                    }
+                    s.sync_progress(std::time::Instant::now());
+                }
+                rune::Phase::Down => {
+                    s.seek_preview = Some((generation, t));
+                    s.sync_progress(std::time::Instant::now());
+                }
+                rune::Phase::Move => {
+                    let prev_sec = s.seek_preview.map(|(_, prev)| prev as u64);
+                    if let Some((_, seconds)) = &mut s.seek_preview {
+                        *seconds = t;
+                    }
+                    s.sync_progress(std::time::Instant::now());
+                    if prev_sec == Some(t as u64) {
+                        tx.live_only();
+                    }
+                }
+            }
+        })
+        .child(
+            el().w_full()
+                .h(4.)
+                .radius(2.)
+                .fill(color(if v.p.dark {
+                    Srgba::from_white_alpha(50)
+                } else {
+                    Srgba::from_black_alpha(40)
+                }))
+                .child(
+                    el().absolute(0., 0.)
+                        .w_full()
+                        .h(4.)
+                        .radius(2.)
+                        .origin(0., 0.5)
+                        .live_w_frac(&v.s.seek_fraction)
+                        .fill(color(v.p.text)),
+                )
+                .child(
+                    el().absolute(0., 0.)
+                        .w_full()
+                        .h(4.)
+                        .radius(2.)
+                        .origin(0., 0.5)
+                        .live_w_frac(&v.s.seek_fraction)
+                        .fill(color(v.p.accent))
+                        .group_opacity(0., 1.),
+                )
+                .child(
+                    el().absolute(-6., -4.)
+                        .size(12., 12.)
+                        .radius(6.)
+                        .live_offset(&v.s.seek_knob_offset)
+                        .fill(color(v.p.text))
+                        .group_opacity(0., 1.),
+                ),
+        )
+}
 pub(super) fn artwork(v: &Paint<'_>, edge: f32, expanded: bool) -> El {
     let a = &v.s.app;
     let mut sleeve = v.cover(
@@ -329,35 +440,11 @@ pub(super) fn player(v: &Paint<'_>) -> El {
                         .align(rune::Align::End),
                 )
                 .child(
-                    slider(
+                    seek_slider(
                         v,
                         &v.tr(mark("Playback position (%)")),
-                        if duration > 0. {
-                            100. * position / duration
-                        } else {
-                            0.
-                        },
-                        [0., 100.],
-                        1.,
+                        duration,
                         seek_width,
-                        move |s, p, phase| {
-                            let t = p * duration / 100.;
-                            let generation = s.app.transport.generation;
-                            match phase {
-                                None => s.seek_preview = None,
-                                Some(rune::Phase::Up) => {
-                                    if s.seek_preview.take().is_none_or(|(g, _)| g == generation) {
-                                        s.app.apply(Service::Seek(t));
-                                    }
-                                }
-                                Some(rune::Phase::Down) => s.seek_preview = Some((generation, t)),
-                                Some(rune::Phase::Move) => {
-                                    if let Some((_, seconds)) = &mut s.seek_preview {
-                                        *seconds = t;
-                                    }
-                                }
-                            }
-                        },
                     )
                     .disabled(duration <= 0. || !a.can_seek()),
                 )

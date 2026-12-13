@@ -121,6 +121,7 @@ pub struct Transport {
     pub repeat: crate::player::RepeatMode,
     waiting_for_queue: bool,
     pub position: f64,
+    pub position_at: Option<Instant>,
     pub paused: bool,
     pub loading: bool,
     pub seekable: bool,
@@ -139,10 +140,23 @@ impl Transport {
         self.song()
             .map(|song| format!("navidrome:track:{session}:{}", song.id))
     }
+    pub fn display_position(&self, now: Instant) -> f64 {
+        if !self.paused
+            && !self.loading
+            && let Some(at) = self.position_at
+        {
+            let duration = self.song().map_or(f64::INFINITY, |s| s.duration.max(0.0));
+            let elapsed = now.saturating_duration_since(at).as_secs_f64().min(0.25);
+            (self.position + elapsed).clamp(0.0, duration)
+        } else {
+            self.position
+        }
+    }
     fn prepare(&mut self, position: f64, paused: bool) -> Option<Song> {
         let song = self.song()?.clone();
         self.waiting_for_queue = false;
         self.position = position.max(0.0).min(song.duration.max(0.0));
+        self.position_at = None;
         self.paused = paused;
         self.loading = true;
         self.information = None;
@@ -167,16 +181,18 @@ impl Transport {
             player::Event::Position {
                 generation,
                 seconds,
+                paused,
                 started,
-                ..
             } if generation == self.generation => {
                 // Pause is the user's intention; an older output report cannot undo it.
                 self.position = seconds.min(self.song().map_or(seconds, |song| song.duration));
                 if started {
                     self.loading = false;
                 }
+                self.position_at = (started && !paused && !self.paused).then(Instant::now);
             }
             player::Event::Finished(generation) if generation == self.generation => {
+                self.position_at = None;
                 if self.repeat == crate::player::RepeatMode::Track
                     || !self.queue.upcoming().is_empty()
                 {
@@ -193,6 +209,7 @@ impl Transport {
             } if generation == self.generation => {
                 self.paused = true;
                 self.loading = false;
+                self.position_at = None;
                 self.error = Some(message);
                 self.information = None;
             }
@@ -664,6 +681,8 @@ impl App {
                     return;
                 }
                 self.transport.paused = paused;
+                self.transport.position_at =
+                    (!paused && !self.transport.loading).then(Instant::now);
                 self.player.send(player::Command::Pause(paused));
                 if paused {
                     self.checkpoint_session(true);
