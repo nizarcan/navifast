@@ -15,6 +15,7 @@ struct ForwardAhead {
 #[derive(Default)]
 struct ForwardState {
     blocks: VecDeque<io::Result<Vec<u8>>>,
+    eof_total: Option<u64>,
     finished: bool,
     stopped: bool,
 }
@@ -101,7 +102,7 @@ impl ForwardSource {
             })?;
         Ok(Self {
             ahead: Some(ahead),
-            cache: None,
+            cache,
             cached_length: None,
             position: 0,
             pending: Vec::new(),
@@ -144,6 +145,7 @@ fn forward_reader(
         let mut chunk = vec![0u8; FORWARD_CHUNK];
         match response.read(&mut chunk) {
             Ok(0) => {
+                let mut stored_eof = false;
                 if check_generation(current, generation, guard).is_ok()
                     && let Some(cache) = &cache
                 {
@@ -151,9 +153,12 @@ fn forward_reader(
                         cache.store(total - cache_buf.len() as u64, &cache_buf, None);
                         cache_buf.clear();
                     }
-                    cache.finish(total);
+                    stored_eof = true;
                 }
                 let mut state = ahead.state.lock().unwrap_or_else(|p| p.into_inner());
+                if stored_eof && !state.stopped {
+                    state.eof_total = Some(total);
+                }
                 state.finished = true;
                 ahead.changed.notify_one();
                 return;
@@ -255,6 +260,12 @@ impl Read for ForwardSource {
                     break;
                 }
                 if state.finished {
+                    let eof_total = state.eof_total.take();
+                    drop(state);
+                    // Only publish completion once the consumer has read through EOF.
+                    if let (Some(total), Some(cache)) = (eof_total, &self.cache) {
+                        cache.finish(total);
+                    }
                     return Ok(0);
                 }
                 state = ahead

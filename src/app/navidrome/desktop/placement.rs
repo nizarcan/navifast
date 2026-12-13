@@ -238,15 +238,47 @@ impl X11Session {
             },
         ))
     }
+    fn restore(&self, id: u32, mode: WindowMode) -> Option<()> {
+        use x11rb::{connection::Connection, protocol::xproto::*};
+        let flags = if mode.fullscreen {
+            [self.atoms[1], 0]
+        } else {
+            [self.atoms[2], self.atoms[3]]
+        };
+        let event = ClientMessageEvent::new(32, id, self.atoms[0], [1, flags[0], flags[1], 1, 0]);
+        self.conn
+            .send_event(
+                false,
+                self.root,
+                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                event,
+            )
+            .ok()?;
+        self.conn.flush().ok()
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn with_x11<T>(f: impl Fn(&X11Session) -> Option<T>) -> Option<T> {
+    use std::cell::RefCell;
+    thread_local! {
+        static X11: RefCell<Option<X11Session>> = const { RefCell::new(None) };
+    }
+    X11.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if let Some(session) = slot.as_ref()
+            && let Some(result) = f(session)
+        {
+            return Some(result);
+        }
+        *slot = X11Session::connect();
+        f(slot.as_ref()?)
+    })
 }
 
 #[cfg(target_os = "linux")]
 fn native_frame(handle: &rune::WindowHandle) -> Option<(Point, WindowMode)> {
     use raw_window_handle::RawWindowHandle;
-    use std::cell::RefCell;
-    thread_local! {
-        static X11: RefCell<Option<X11Session>> = const { RefCell::new(None) };
-    }
     // Wayland owns window placement. Only read desktop coordinates on X11.
     handle
         .with_raw_handle(|raw| {
@@ -255,16 +287,7 @@ fn native_frame(handle: &rune::WindowHandle) -> Option<(Point, WindowMode)> {
                 RawWindowHandle::Xcb(x) => x.window.get(),
                 _ => return None,
             };
-            X11.with(|slot| {
-                let mut slot = slot.borrow_mut();
-                if let Some(session) = slot.as_ref()
-                    && let Some(result) = session.query(id)
-                {
-                    return Some(result);
-                }
-                *slot = X11Session::connect();
-                slot.as_ref()?.query(id)
-            })
+            with_x11(|session| session.query(id))
         })
         .ok()
         .flatten()
@@ -359,29 +382,12 @@ impl WindowMode {
         #[cfg(target_os = "linux")]
         let _ = handle.with_raw_handle(|raw| -> Option<()> {
             use raw_window_handle::RawWindowHandle;
-            use x11rb::{connection::Connection, protocol::xproto::*};
             let id = match raw.as_raw() {
                 RawWindowHandle::Xlib(x) => u32::try_from(x.window).ok()?,
                 RawWindowHandle::Xcb(x) => x.window.get(),
                 _ => return None,
             };
-            let (conn, screen) = x11rb::connect(None).ok()?;
-            let atoms = x11_modes(&conn)?;
-            let flags = if self.fullscreen {
-                [atoms[1], 0]
-            } else {
-                [atoms[2], atoms[3]]
-            };
-            let root = conn.setup().roots.get(screen)?.root;
-            let event = ClientMessageEvent::new(32, id, atoms[0], [1, flags[0], flags[1], 1, 0]);
-            conn.send_event(
-                false,
-                root,
-                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
-                event,
-            )
-            .ok()?;
-            conn.flush().ok()
+            with_x11(|session| session.restore(id, self))
         });
     }
 }
