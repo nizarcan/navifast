@@ -151,7 +151,7 @@ fn lagging_favorites_cannot_undo_a_completed_durable_checkpoint() {
     journal.finish(&key, journal.pending[&key].serial, Ok(()));
     journal.observe_favorites(Catalogue::default());
     assert_eq!(journal.favorites.song.len(), 1);
-    journal.observe_favorites(journal.favorites.clone());
+    journal.observe_favorites((*journal.favorites).clone());
     journal.observe_favorites(Catalogue::default());
     assert!(
         journal.favorites.song.is_empty(),

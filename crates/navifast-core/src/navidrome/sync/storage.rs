@@ -1,7 +1,9 @@
 use super::{Journal, MAX_ENTRIES};
+use crate::navidrome::api::Catalogue;
 use std::{
     io::Read,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 pub(super) fn path(root: &Path, scope: &str) -> Result<PathBuf, String> {
@@ -10,11 +12,25 @@ pub(super) fn path(root: &Path, scope: &str) -> Result<PathBuf, String> {
     }
     Ok(root.join(format!("{scope}.json")))
 }
-pub(super) fn load(path: &Path, scope: &str) -> Result<Journal, String> {
+fn favorites_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".favorites");
+    path.with_file_name(name)
+}
+pub(super) struct Loaded {
+    pub journal: Journal,
+    pub existed: bool,
+    pub recovered: bool,
+}
+pub(super) fn load_state(path: &Path, scope: &str) -> Result<Loaded, String> {
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Journal::new(scope.into()));
+            return Ok(Loaded {
+                journal: Journal::new(scope.into()),
+                existed: false,
+                recovered: false,
+            });
         }
         Err(_) => return Err("Could not read pending changes. Check folder permissions.".into()),
     };
@@ -44,11 +60,63 @@ pub(super) fn load(path: &Path, scope: &str) -> Result<Journal, String> {
             "The pending changes file is incompatible. It has been kept for recovery.".into(),
         );
     }
-    journal.recover();
-    Ok(journal)
+    if let Ok(fav_file) = std::fs::File::open(favorites_path(path)) {
+        let mut fav_bytes = Vec::new();
+        if fav_file
+            .take(MAX_BYTES + 1)
+            .read_to_end(&mut fav_bytes)
+            .is_ok()
+            && fav_bytes.len() as u64 <= MAX_BYTES
+            && let Ok(favorites) = serde_json::from_slice::<Catalogue>(&fav_bytes)
+        {
+            journal.favorites = Arc::new(favorites);
+        }
+    }
+    let recovered = journal.recover();
+    Ok(Loaded {
+        journal,
+        existed: true,
+        recovered,
+    })
 }
+#[cfg(test)]
+pub(super) fn load(path: &Path, scope: &str) -> Result<Journal, String> {
+    load_state(path, scope).map(|loaded| loaded.journal)
+}
+pub(super) fn save_parts(
+    path: &Path,
+    journal: &Journal,
+    save_journal: bool,
+    save_favorites: bool,
+) -> Result<(), String> {
+    let parent = path.parent().ok_or("Invalid sync folder.")?;
+    std::fs::create_dir_all(parent).map_err(|_| {
+        "Changes could not be saved. Keep the app open, free disk space or fix folder permissions, then retry."
+            .to_owned()
+    })?;
+    if save_favorites {
+        crate::util::write_json_atomic(
+            &favorites_path(path),
+            journal.favorites.as_ref(),
+            MAX_BYTES as usize,
+        )
+        .map_err(|_| {
+            "Changes could not be saved. Keep the app open, free disk space or fix folder permissions, then retry."
+                .to_owned()
+        })?;
+    }
+    if save_journal {
+        crate::util::write_json_atomic(path, journal, MAX_BYTES as usize).map_err(|_| {
+            "Changes could not be saved. Keep the app open, free disk space or fix folder permissions, then retry."
+                .to_owned()
+        })?;
+    }
+    Ok(())
+}
+#[cfg(test)]
 pub(super) fn save(path: &Path, journal: &Journal) -> Result<(), String> {
-    std::fs::create_dir_all(path.parent().ok_or("Invalid sync folder.")?)
-        .and_then(|_| crate::util::write_json_atomic(path, journal, MAX_BYTES as usize))
-        .map_err(|_| "Changes could not be saved. Keep the app open, free disk space or fix folder permissions, then retry.".into())
+    let has_favorites = !journal.favorites.song.is_empty()
+        || !journal.favorites.album.is_empty()
+        || !journal.favorites.artist.is_empty();
+    save_parts(path, journal, true, has_favorites)
 }

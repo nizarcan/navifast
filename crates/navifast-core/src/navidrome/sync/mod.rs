@@ -6,6 +6,7 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 mod item;
 pub use item::Item;
@@ -76,13 +77,27 @@ pub struct Entry {
     pub status: Status,
     pub attempts: u8,
 }
+fn deserialize_arc_catalogue<'de, D>(deserializer: D) -> Result<Arc<Catalogue>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Catalogue::deserialize(deserializer).map(Arc::new)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Journal {
     version: u32,
     pub scope: String,
     serial: u64,
     pub pending: BTreeMap<String, Entry>,
-    pub favorites: Catalogue,
+    /// Stored in a sibling favorites cache file so pending mutations never
+    /// rewrite the full starred catalogue; still deserialized for legacy files.
+    #[serde(
+        default,
+        skip_serializing,
+        deserialize_with = "deserialize_arc_catalogue"
+    )]
+    pub favorites: Arc<Catalogue>,
     #[serde(default)]
     favorite_guards: BTreeMap<String, Work>,
     pub ratings: BTreeMap<String, Work>,
@@ -95,7 +110,7 @@ impl Journal {
             scope,
             serial: 0,
             pending: BTreeMap::new(),
-            favorites: Catalogue::default(),
+            favorites: Arc::new(Catalogue::default()),
             favorite_guards: BTreeMap::new(),
             ratings: BTreeMap::new(),
             last_sync: None,
@@ -127,11 +142,13 @@ impl Journal {
         );
         Ok(())
     }
-    fn recover(&mut self) {
+    fn recover(&mut self) -> bool {
+        let mut changed = false;
         for entry in self.pending.values_mut() {
             if matches!(entry.status, Status::Waiting(_)) {
                 entry.status = Status::Pending;
                 entry.attempts = 0;
+                changed = true;
             }
             if entry.status == Status::Sending {
                 entry.status = if matches!(entry.work, Work::Listen { .. }) {
@@ -139,8 +156,10 @@ impl Journal {
                 } else {
                     Status::Pending
                 };
+                changed = true;
             }
         }
+        changed
     }
     /// Scrobbling was turned off while this listen was sending. It may have
     /// arrived, so it is never sent again. Other entries keep their state.
@@ -164,7 +183,7 @@ impl Journal {
             Ok(()) => {
                 match &entry.work {
                     Work::Favorite { item, starred } => {
-                        self.favorites.show(item, *starred);
+                        Arc::make_mut(&mut self.favorites).show(item, *starred);
                         if self.favorite_guards.len() >= MAX_ENTRIES {
                             self.favorite_guards.pop_first();
                         }
@@ -204,17 +223,22 @@ impl Journal {
             }
         }
     }
-    fn retry(&mut self, key: Option<&str>) {
+    fn retry(&mut self, key: Option<&str>) -> bool {
+        let mut changed = false;
         for (id, entry) in &mut self.pending {
             if key.is_none_or(|key| key == id)
                 && !matches!(entry.status, Status::Sending | Status::Uncertain(_))
+                && (entry.status != Status::Pending || entry.attempts != 0)
             {
                 entry.status = Status::Pending;
                 entry.attempts = 0;
+                changed = true;
             }
         }
+        changed
     }
-    fn observe_favorites(&mut self, mut list: Catalogue) {
+    fn observe_favorites(&mut self, mut list: Catalogue) -> bool {
+        let guards_before = self.favorite_guards.len();
         // Reads queued before a successful write cannot undo its durable checkpoint.
         self.favorite_guards.retain(|_, work| {
             let Work::Favorite { item, starred } = work else {
@@ -227,7 +251,8 @@ impl Journal {
                 true
             }
         });
-        self.favorites = list;
+        self.favorites = Arc::new(list);
+        self.favorite_guards.len() != guards_before
     }
 }
 impl Catalogue {

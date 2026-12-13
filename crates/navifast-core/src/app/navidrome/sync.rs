@@ -219,7 +219,7 @@ impl App {
         } else {
             self.presentation
                 .navidrome_favorites
-                .restore(journal.favorites.clone());
+                .restore((*journal.favorites).clone());
             for work in journal.ratings.values() {
                 self.apply_sync_value(work, false);
             }

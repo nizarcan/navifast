@@ -38,6 +38,8 @@ struct Worker {
     client: Client,
     path: PathBuf,
     journal: Journal,
+    journal_dirty: bool,
+    favorites_dirty: bool,
     error: Option<String>,
     scrobbling: bool,
     due: BTreeMap<String, Instant>,
@@ -70,12 +72,27 @@ pub(crate) fn spawn(notify: Notify) -> (mpsc::UnboundedSender<Command>, JoinHand
                             let scope = client.scope.clone();
                             let loaded = disk(move || {
                                 let path = storage::path(&root, &scope)?;
-                                Ok((storage::load(&path, &scope)?, path))
+                                Ok((storage::load_state(&path, &scope)?, path))
                             }).await;
                             match loaded {
-                                Ok((journal, path)) => {
-                                    let mut worker = Worker { session, revision, client, path, journal, scrobbling, due: BTreeMap::new(), job: None, error: None, notify: notify.clone() };
-                                    worker.save().await;
+                                Ok((loaded, path)) => {
+                                    let mut worker = Worker {
+                                        session,
+                                        revision,
+                                        client,
+                                        path,
+                                        journal: loaded.journal,
+                                        journal_dirty: !loaded.existed || loaded.recovered,
+                                        favorites_dirty: false,
+                                        scrobbling,
+                                        due: BTreeMap::new(),
+                                        job: None,
+                                        error: None,
+                                        notify: notify.clone(),
+                                    };
+                                    if worker.journal_dirty {
+                                        worker.save().await;
+                                    }
                                     worker.emit();
                                     active = Some(worker);
                                 }
@@ -99,10 +116,20 @@ pub(crate) fn spawn(notify: Notify) -> (mpsc::UnboundedSender<Command>, JoinHand
                     }
                 } => if let Some(worker) = &mut active {
                     let job = worker.job.take().unwrap();
+                    let was_favorite = worker
+                        .journal
+                        .pending
+                        .get(&job.key)
+                        .is_some_and(|e| matches!(e.work, Work::Favorite { .. }));
                     let result = result.unwrap_or_else(|_| Err(crate::navidrome::api::RequestError::Unconfirmed("Sync stopped before the server confirmed this change.".into())));
+                    let ok = result.is_ok();
                     if worker.journal.finish(&job.key, job.serial, result) {
                         let attempt = worker.journal.pending[&job.key].attempts;
                         worker.due.insert(job.key, Instant::now() + Duration::from_secs(1 << attempt));
+                    }
+                    worker.journal_dirty = true;
+                    if ok && was_favorite {
+                        worker.favorites_dirty = true;
                     }
                     worker.save().await;
                     worker.emit();
@@ -135,18 +162,36 @@ impl Worker {
         );
     }
     async fn save(&mut self) -> bool {
+        let save_journal = self.journal_dirty || self.error.is_some();
+        let save_favorites = self.favorites_dirty;
+        if !save_journal && !save_favorites {
+            return true;
+        }
         let path = self.path.clone();
         let journal = self.journal.clone();
-        self.error = disk(move || storage::save(&path, &journal)).await.err();
-        self.error.is_none()
+        self.error =
+            disk(move || storage::save_parts(&path, &journal, save_journal, save_favorites))
+                .await
+                .err();
+        if self.error.is_none() {
+            self.journal_dirty = false;
+            self.favorites_dirty = false;
+            true
+        } else {
+            false
+        }
     }
     async fn close(&mut self) {
         if let Some(job) = self.job.take() {
             job.task.abort();
             let _ = job.task.await;
         }
-        self.journal.recover();
-        self.save().await;
+        if self.journal.recover() {
+            self.journal_dirty = true;
+        }
+        if self.journal_dirty || self.favorites_dirty {
+            self.save().await;
+        }
     }
     fn eligible(&self, entry: &Entry) -> bool {
         entry.status == Status::Pending
@@ -179,6 +224,7 @@ impl Worker {
         let Some((key, entry)) = next else { return };
         self.due.remove(&key);
         self.journal.pending.get_mut(&key).unwrap().status = Status::Sending;
+        self.journal_dirty = true;
         if !self.save().await {
             self.journal.pending.get_mut(&key).unwrap().status = Status::Pending;
             self.emit();
@@ -201,6 +247,7 @@ impl Worker {
                     self.emit();
                     return;
                 }
+                self.journal_dirty = true;
             }
             Action::Favorites(mut list) => {
                 list.song.truncate(super::MAX_ENTRIES);
@@ -212,14 +259,19 @@ impl Worker {
                 for album in &mut list.album {
                     album.song.clear();
                 }
-                self.journal.observe_favorites(list);
+                let guards_changed = self.journal.observe_favorites(list);
+                self.favorites_dirty = true;
+                self.journal_dirty |= guards_changed;
             }
             Action::Retry(key) => {
-                self.journal.retry(key.as_deref());
+                let changed = self.journal.retry(key.as_deref());
                 if let Some(key) = key {
                     self.due.remove(&key);
                 } else {
                     self.due.clear();
+                }
+                if changed || self.error.is_some() {
+                    self.journal_dirty = true;
                 }
             }
             Action::Dismiss(key) => {
@@ -231,6 +283,7 @@ impl Worker {
                 }) {
                     self.journal.pending.remove(&key);
                     self.due.remove(&key);
+                    self.journal_dirty = true;
                 }
             }
             Action::Scrobbling(enabled) => {
@@ -252,6 +305,7 @@ impl Worker {
                         }
                         Err(_) => self.journal.abandon(&job.key, job.serial),
                     }
+                    self.journal_dirty = true;
                 }
             }
             Action::Open { .. } | Action::Close => unreachable!(),
