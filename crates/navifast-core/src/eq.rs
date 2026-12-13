@@ -7,7 +7,7 @@
 //! This stage does not clip boosted samples. `vis::Tapped` limits the signal
 //! later, after accounting for output volume.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 const NUM_CHANNELS: u8 = 2;
 const SAMPLE_RATE: u32 = 44_100;
@@ -84,64 +84,84 @@ impl EqSettings {
 /// Equalizer response by frequency.
 pub struct Curve {
     preamp_db: f32,
-    filters: Vec<Biquad>,
+    filters: Chain,
 }
 
 impl Curve {
     pub fn db_at(&self, hz: f32) -> f32 {
         let mut db = f64::from(self.preamp_db);
-        for filter in &self.filters {
+        for filter in self.filters.as_slice() {
             db += filter.gain_db_at(f64::from(hz));
         }
         db as f32
     }
 }
 
-/// Band widths in octaves, based on the midpoint between adjacent bands.
-///
-/// The bands are unevenly spaced. A shared width makes the high bands overlap
-/// and overboost presets such as Full Treble. The outer bands extend three
-/// octaves below 60 Hz and one octave above 16 kHz, matching Winamp.
-fn band_widths() -> [f64; 10] {
-    let octaves: Vec<f64> = BANDS.iter().map(|hz| f64::from(*hz).log2()).collect();
-    let mut widths = [0.0; 10];
-    for (index, width) in widths.iter_mut().enumerate() {
-        let below = index
-            .checked_sub(1)
-            .map_or(octaves[index] - 3.0, |i| octaves[i]);
-        let above = octaves
-            .get(index + 1)
-            .copied()
-            .unwrap_or(octaves[index] + 1.0);
-        *width = (octaves[index] - below) / 2.0 + (above - octaves[index]) / 2.0;
+/// Stack-allocated filter chain for up to ten active bands (zero heap allocations).
+#[derive(Clone, Copy, Debug, Default)]
+struct Chain {
+    filters: [Biquad; 10],
+    len: usize,
+}
+
+impl Chain {
+    fn as_slice(&self) -> &[Biquad] {
+        &self.filters[..self.len]
     }
-    widths
+
+    fn as_mut_slice(&mut self) -> &mut [Biquad] {
+        &mut self.filters[..self.len]
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}
+
+/// Band widths in octaves and the 10x10 band interaction matrix, precomputed once.
+fn solver_tables() -> &'static ([f64; 10], [[f64; 10]; 10]) {
+    static TABLES: OnceLock<([f64; 10], [[f64; 10]; 10])> = OnceLock::new();
+    TABLES.get_or_init(|| {
+        let octaves: [f64; 10] = BANDS.map(|hz| f64::from(hz).log2());
+        let mut widths = [0.0; 10];
+        for (index, width) in widths.iter_mut().enumerate() {
+            let below = index
+                .checked_sub(1)
+                .map_or(octaves[index] - 3.0, |i| octaves[i]);
+            let above = octaves
+                .get(index + 1)
+                .copied()
+                .unwrap_or(octaves[index] + 1.0);
+            *width = (octaves[index] - below) / 2.0 + (above - octaves[index]) / 2.0;
+        }
+        let mut unit = [[0.0; 10]; 10];
+        for (j, (hz, width)) in BANDS.iter().zip(widths).enumerate() {
+            let filter = Biquad::peaking(f64::from(*hz), width, 1.0);
+            for (i, centre) in BANDS.iter().enumerate() {
+                unit[i][j] = filter.gain_db_at(f64::from(*centre));
+            }
+        }
+        (widths, unit)
+    })
 }
 
 /// Builds filters whose combined response matches each slider at its centre.
 /// Adjacent filters overlap, so their individual gains are solved together.
-fn chain(bands_db: &[f32; 10]) -> Vec<Biquad> {
-    let widths = band_widths();
+fn chain(bands_db: &[f32; 10]) -> Chain {
     let target: [f64; 10] = bands_db.map(f64::from);
     if target.iter().all(|gain| gain.abs() <= f64::from(FLAT)) {
-        return Vec::new();
+        return Chain::default();
     }
-    // How much each band moves every centre, per decibel it is given.
-    let mut unit = [[0.0; 10]; 10];
-    for (j, (hz, width)) in BANDS.iter().zip(widths).enumerate() {
-        let filter = Biquad::peaking(f64::from(*hz), width, 1.0);
-        for (i, centre) in BANDS.iter().enumerate() {
-            unit[i][j] = filter.gain_db_at(f64::from(*centre));
-        }
-    }
+    let &(widths, unit) = solver_tables();
     let mut gains = target;
     for _ in 0..6 {
-        let filters: Vec<(usize, Biquad)> = filters_for(&gains, &widths);
+        let filters = filters_for(&gains, &widths);
         let mut residual = [0.0; 10];
         for (i, centre) in BANDS.iter().enumerate() {
             let played: f64 = filters
+                .as_slice()
                 .iter()
-                .map(|(_, filter)| filter.gain_db_at(f64::from(*centre)))
+                .map(|filter| filter.gain_db_at(f64::from(*centre)))
                 .sum();
             residual[i] = played - target[i];
         }
@@ -154,21 +174,18 @@ fn chain(bands_db: &[f32; 10]) -> Vec<Biquad> {
         }
     }
     filters_for(&gains, &widths)
-        .into_iter()
-        .map(|(_, filter)| filter)
-        .collect()
 }
 
 /// The bands worth running, with the filter for each.
-fn filters_for(gains: &[f64; 10], widths: &[f64; 10]) -> Vec<(usize, Biquad)> {
-    BANDS
-        .iter()
-        .zip(widths)
-        .zip(gains)
-        .enumerate()
-        .filter(|(_, (_, gain))| gain.abs() > f64::from(FLAT))
-        .map(|(index, ((hz, width), gain))| (index, Biquad::peaking(f64::from(*hz), *width, *gain)))
-        .collect()
+fn filters_for(gains: &[f64; 10], widths: &[f64; 10]) -> Chain {
+    let mut out = Chain::default();
+    for ((hz, width), gain) in BANDS.iter().zip(widths).zip(gains) {
+        if gain.abs() > f64::from(FLAT) {
+            out.filters[out.len] = Biquad::peaking(f64::from(*hz), *width, *gain);
+            out.len += 1;
+        }
+    }
+    out
 }
 
 /// Gaussian elimination with partial pivoting, for the ten-by-ten
@@ -407,8 +424,8 @@ impl Biquad {
 pub struct Processor {
     shared: SharedEq,
     applied: EqSettings,
-    /// One chain per channel; a band at flat is left out of the chain.
-    chains: Vec<Vec<Biquad>>,
+    /// One stack-allocated chain per channel; a band at flat is left out of the chain.
+    chains: [Chain; NUM_CHANNELS as usize],
     gain: f64,
 }
 
@@ -417,7 +434,7 @@ impl Processor {
         let mut processor = Self {
             shared,
             applied: EqSettings::default(),
-            chains: vec![Vec::new(); NUM_CHANNELS as usize],
+            chains: [Chain::default(); NUM_CHANNELS as usize],
             gain: 1.0,
         };
         processor.rebuild();
@@ -427,17 +444,16 @@ impl Processor {
     fn rebuild(&mut self) {
         let settings = self.applied;
         self.gain = 10f64.powf(f64::from(settings.preamp_db) / 20.0);
-        self.chains = vec![chain(&settings.bands_db); NUM_CHANNELS as usize];
+        let built = chain(&settings.bands_db);
+        self.chains = [built; NUM_CHANNELS as usize];
     }
 
     /// Runs interleaved stereo samples through the equalizer, in place.
     pub fn process(&mut self, samples: &mut [f64]) {
-        let wanted = self
-            .shared
-            .lock()
-            .map(|settings| settings.clamped())
-            .unwrap_or(self.applied);
-        if wanted != self.applied {
+        // Never block the real-time audio callback if the UI thread is mid-write.
+        if let Some(wanted) = self.shared.try_lock().ok().map(|s| s.clamped())
+            && wanted != self.applied
+        {
             self.applied = wanted;
             self.rebuild();
         }
@@ -452,7 +468,7 @@ impl Processor {
             if shaping {
                 for (sample, chain) in frame.iter_mut().zip(self.chains.iter_mut()) {
                     let mut y = *sample * self.gain;
-                    for filter in chain.iter_mut() {
+                    for filter in chain.as_mut_slice().iter_mut() {
                         y = filter.run(y);
                     }
                     *sample = y;

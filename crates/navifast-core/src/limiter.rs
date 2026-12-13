@@ -62,8 +62,9 @@ pub struct Limiter {
     gain: f64,
     attack: f64,
     release: f64,
-    /// Delayed frames, oldest first. Initial silence preserves block lengths.
-    held: std::collections::VecDeque<[f64; 2]>,
+    /// Fixed-size look-ahead ring buffer. Initial silence preserves block lengths.
+    held: Vec<[f64; 2]>,
+    cursor: usize,
 }
 
 impl Limiter {
@@ -78,7 +79,8 @@ impl Limiter {
             gain: 1.0,
             attack: coefficient(ATTACK_MS, sample_rate),
             release: coefficient(RELEASE_MS, sample_rate),
-            held: std::collections::VecDeque::from(vec![[0.0; 2]; lookahead]),
+            held: vec![[0.0; 2]; lookahead],
+            cursor: 0,
         }
     }
 
@@ -91,25 +93,35 @@ impl Limiter {
             return;
         }
         let threshold_db = to_db(full_scale) + THRESHOLD_DB;
+        let knee_start = from_db(threshold_db - KNEE_DB / 2.0);
         let ceiling = full_scale;
+        let len = self.held.len();
         for frame in frames.chunks_mut(2) {
             // Calculate gain from the incoming frame and apply it to the
             // delayed frame. Use the louder channel for both channels.
-            let peak = frame
-                .iter()
-                .fold(0.0f64, |loudest, sample| loudest.max(sample.abs()));
-            let target = from_db(-reduction_db(to_db(peak) - threshold_db));
-            // Reduce gain quickly and restore it slowly.
-            let coefficient = if target < self.gain {
-                self.attack
+            let right = frame.get(1).copied().unwrap_or(0.0);
+            let peak = frame[0].abs().max(right.abs());
+            let target = if peak <= knee_start {
+                1.0
             } else {
-                self.release
+                from_db(-reduction_db(to_db(peak) - threshold_db))
             };
-            self.gain += (target - self.gain) * coefficient;
+            // Reduce gain quickly and restore it slowly.
+            if target != self.gain {
+                let coefficient = if target < self.gain {
+                    self.attack
+                } else {
+                    self.release
+                };
+                self.gain += (target - self.gain) * coefficient;
+            }
 
-            self.held
-                .push_back([frame[0], frame.get(1).copied().unwrap_or(0.0)]);
-            let due = self.held.pop_front().unwrap_or([0.0; 2]);
+            let due = self.held[self.cursor];
+            self.held[self.cursor] = [frame[0], right];
+            self.cursor += 1;
+            if self.cursor == len {
+                self.cursor = 0;
+            }
             for (sample, held) in frame.iter_mut().zip(due) {
                 // Guard against numerical overshoot after gain reduction.
                 *sample = (held * self.gain).clamp(-ceiling, ceiling);

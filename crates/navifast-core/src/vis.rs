@@ -6,8 +6,10 @@
 //! `VisPainter.ts` and `FFTNullsoft.ts`. MilkDrop receives stereo samples;
 //! the spectrum and scope use mono samples.
 
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU32, AtomicU64, Ordering},
+};
 use std::time::{Duration, Instant};
 
 const NUM_CHANNELS: u8 = 2;
@@ -15,6 +17,10 @@ const SAMPLE_RATE: u32 = 44_100;
 
 /// Half a second of audio.
 const KEPT: usize = SAMPLE_RATE as usize / 2;
+/// Power-of-two ring capacity backing [`AudioTap`], larger than [`KEPT`] so
+/// lock-free readers do not race with overwriting the newest half second.
+const RING_CAP: usize = (KEPT * 2).next_power_of_two();
+const RING_MASK: usize = RING_CAP - 1;
 /// How far behind the newest sample the visualiser looks, so that it shows
 /// what the speaker is playing rather than what the sink has queued.
 pub const LAG: usize = SAMPLE_RATE as usize * 3 / 20;
@@ -44,11 +50,11 @@ const CHANNEL_SUM: f32 = 2.0;
 const SPEC_SCALE: f32 = 0.5;
 
 /// The last half second of sound, shared between the player's thread and
-/// the visualiser. The mono mix stays in this process for the skin's
-/// analyser; the stereo sound goes to a shared-memory ring for the MilkDrop
-/// child process, when one is running.
+/// the visualiser without mutex blocking on the real-time audio callback.
 pub struct AudioTap {
-    samples: Mutex<VecDeque<f32>>,
+    ring: Box<[AtomicU32]>,
+    write_pos: AtomicU64,
+    valid_from: AtomicU64,
 }
 
 impl std::fmt::Debug for AudioTap {
@@ -59,8 +65,12 @@ impl std::fmt::Debug for AudioTap {
 
 impl Default for AudioTap {
     fn default() -> Self {
+        let mut ring = Vec::with_capacity(RING_CAP);
+        ring.resize_with(RING_CAP, || AtomicU32::new(0));
         Self {
-            samples: Mutex::new(VecDeque::with_capacity(KEPT)),
+            ring: ring.into_boxed_slice(),
+            write_pos: AtomicU64::new(0),
+            valid_from: AtomicU64::new(0),
         }
     }
 }
@@ -70,18 +80,20 @@ impl AudioTap {
         Arc::new(Self::default())
     }
 
-    /// Adds scaled stereo samples to the mono analyser buffer and, when
-    /// attached, MilkDrop's stereo shared-memory ring.
+    /// Adds scaled stereo samples to the mono analyser ring buffer without locking.
     pub fn push(&self, interleaved: &[f64], gain: f32) {
-        let mut samples = self.samples.lock().unwrap_or_else(|p| p.into_inner());
         let (frames, _) = interleaved.as_chunks::<{ NUM_CHANNELS as usize }>();
-        for frame in frames {
-            let mono = frame.iter().sum::<f64>() as f32 / frame.len() as f32 * gain;
-            if samples.len() == KEPT {
-                samples.pop_front();
-            }
-            samples.push_back(mono);
+        if frames.is_empty() {
+            return;
         }
+        let mut pos = self.write_pos.load(Ordering::Relaxed);
+        let scale = gain / NUM_CHANNELS as f32;
+        for frame in frames {
+            let mono = (frame[0] + frame[1]) as f32 * scale;
+            self.ring[pos as usize & RING_MASK].store(mono.to_bits(), Ordering::Relaxed);
+            pos = pos.wrapping_add(1);
+        }
+        self.write_pos.store(pos, Ordering::Release);
     }
 
     /// The `count` samples ending `lag` samples before the newest, with
@@ -92,26 +104,35 @@ impl AudioTap {
         out
     }
 
-    /// Reuse the display's scratch buffer and copy both halves of a wrapped tap.
+    /// Reuse the display's scratch buffer and copy from the lock-free ring.
     pub fn window_into(&self, count: usize, lag: usize, out: &mut Vec<f32>) {
         out.clear();
         out.reserve(count);
-        let samples = self.samples.lock().unwrap_or_else(|p| p.into_inner());
-        let end = samples.len().saturating_sub(lag);
+        let write = self.write_pos.load(Ordering::Acquire);
+        let valid = self.valid_from.load(Ordering::Acquire);
+        let available = write.saturating_sub(valid).min(KEPT as u64) as usize;
+        let end = available.saturating_sub(lag);
         let start = end.saturating_sub(count);
-        out.resize(count - (end - start), 0.);
-        let (head, tail) = samples.as_slices();
-        out.extend_from_slice(&head[start.min(head.len())..end.min(head.len())]);
-        out.extend_from_slice(
-            &tail[start.saturating_sub(head.len())..end.saturating_sub(head.len())],
-        );
+        let pad = count - (end - start);
+        out.resize(pad, 0.);
+        let base = write.wrapping_sub(available as u64);
+        for index in start..end {
+            let bits = self.ring[base.wrapping_add(index as u64) as usize & RING_MASK]
+                .load(Ordering::Relaxed);
+            out.push(f32::from_bits(bits));
+        }
     }
 
     pub fn clear(&self) {
-        self.samples
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clear();
+        let pos = self.write_pos.load(Ordering::Acquire);
+        self.valid_from.store(pos, Ordering::Release);
+    }
+
+    #[cfg(test)]
+    fn available_len(&self) -> usize {
+        let write = self.write_pos.load(Ordering::Acquire);
+        let valid = self.valid_from.load(Ordering::Acquire);
+        write.saturating_sub(valid).min(KEPT as u64) as usize
     }
 }
 
@@ -566,8 +587,7 @@ mod tests {
         let tap = AudioTap::new();
         let interleaved = vec![0.25f64; 2 * (KEPT + 100)];
         tap.push(&interleaved, 1.0);
-        let samples = tap.samples.lock().unwrap();
-        assert_eq!(samples.len(), KEPT);
+        assert_eq!(tap.available_len(), KEPT);
     }
 
     #[test]

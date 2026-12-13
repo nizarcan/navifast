@@ -145,7 +145,9 @@ pub(super) struct ContinuousSource {
     limiter: crate::limiter::Limiter,
     priming: usize,
     runs: VecDeque<Run>,
-    output: std::vec::IntoIter<f64>,
+    buffer: Vec<f64>,
+    cursor: usize,
+    pending_samples: u64,
     audible: u64,
     tapped: Vec<f64>,
     silence_remaining: bool,
@@ -163,6 +165,7 @@ impl ContinuousSource {
         tap: Arc<crate::vis::AudioTap>,
     ) -> Self {
         let limiter = crate::limiter::Limiter::new(f64::from(RATE));
+        let priming = limiter.delayed_frames() * 2;
         Self {
             tapped: Vec::with_capacity(PCM_BLOCK_SAMPLES),
             chain: input.track.generation,
@@ -173,10 +176,12 @@ impl ContinuousSource {
             boundary,
             tap,
             eq: crate::eq::Processor::new(eq),
-            priming: limiter.delayed_frames() * 2,
+            priming,
             limiter,
             runs: VecDeque::new(),
-            output: Vec::new().into_iter(),
+            buffer: Vec::with_capacity(PCM_BLOCK_SAMPLES.max(priming)),
+            cursor: 0,
+            pending_samples: 0,
             silence_remaining: false,
             drained: false,
             failed: false,
@@ -195,24 +200,37 @@ impl ContinuousSource {
                 count: block.len(),
             });
         }
-        let mut samples: Vec<f64> = block.into_iter().map(f64::from).collect();
-        self.eq.process(&mut samples);
-        self.limit(samples);
+        self.buffer.clear();
+        self.buffer.extend(block.iter().copied().map(f64::from));
+        self.eq.process(&mut self.buffer);
+        self.limit_buffer();
     }
-    fn limit(&mut self, mut samples: Vec<f64>) {
-        self.limiter.process(&mut samples, 1.0);
-        let skip = self.priming.min(samples.len());
+    fn limit_silence(&mut self, len: usize) {
+        self.buffer.clear();
+        self.buffer.resize(len, 0.0);
+        self.limit_buffer();
+    }
+    fn limit_buffer(&mut self) {
+        self.limiter.process(&mut self.buffer, 1.0);
+        let skip = self.priming.min(self.buffer.len());
         self.priming -= skip;
-        self.output = samples.into_iter();
-        if skip > 0 {
-            self.output.nth(skip - 1);
+        self.cursor = skip;
+    }
+    fn flush_samples(&mut self) {
+        if self.pending_samples > 0 {
+            if let Some(run) = self.runs.front() {
+                run.track
+                    .samples
+                    .fetch_add(self.pending_samples, Ordering::Relaxed);
+            }
+            self.pending_samples = 0;
         }
     }
     fn fill(&mut self) -> bool {
         loop {
             if let Some(block) = self.input.block() {
                 self.process(block);
-                if self.output.len() != 0 {
+                if self.cursor < self.buffer.len() {
                     return true;
                 }
                 continue;
@@ -228,9 +246,9 @@ impl ContinuousSource {
                     // final lookahead frames. Drain them, then remove only the
                     // new priming silence when the successor eventually arrives.
                     let latency = self.limiter.delayed_frames() * 2;
-                    self.limit(vec![0.0; latency]);
+                    self.limit_silence(latency);
                     self.priming = latency;
-                    return self.output.len() != 0;
+                    return self.cursor < self.buffer.len();
                 }
                 return false;
             }
@@ -249,9 +267,9 @@ impl ContinuousSource {
                 }
             }
             self.drained = true;
-            let tail = vec![0.0; self.limiter.delayed_frames() * 2];
-            self.limit(tail);
-            return self.output.len() != 0;
+            let latency = self.limiter.delayed_frames() * 2;
+            self.limit_silence(latency);
+            return self.cursor < self.buffer.len();
         }
     }
 }
@@ -259,14 +277,16 @@ impl ContinuousSource {
 impl Iterator for ContinuousSource {
     type Item = f32;
     fn next(&mut self) -> Option<f32> {
-        if self.current.load(Ordering::Acquire) != self.chain {
+        if self.current.load(Ordering::Relaxed) != self.chain {
+            self.flush_samples();
             return None;
         }
         if self.silence_remaining {
             self.silence_remaining = false;
             return Some(0.0);
         }
-        if self.output.len() == 0 && !self.drained && !self.fill() && !self.drained {
+        if self.cursor >= self.buffer.len() && !self.drained && !self.fill() && !self.drained {
+            self.flush_samples();
             self.silence_remaining = true;
             return Some(0.0);
         }
@@ -300,8 +320,9 @@ impl Iterator for ContinuousSource {
             self.audible = run.track.generation;
             let _ = self.boundary.send(Boundary::Started(run.track.clone()));
         }
-        let sample = self.output.next()?;
-        run.track.samples.fetch_add(1, Ordering::Relaxed);
+        let sample = *self.buffer.get(self.cursor)?;
+        self.cursor += 1;
+        self.pending_samples += 1;
         run.count -= 1;
         self.tapped.push(sample);
         if self.tapped.len() == PCM_BLOCK_SAMPLES {
@@ -309,7 +330,16 @@ impl Iterator for ContinuousSource {
             self.tapped.clear();
         }
         if run.count == 0 {
+            run.track
+                .samples
+                .fetch_add(self.pending_samples, Ordering::Relaxed);
+            self.pending_samples = 0;
             self.runs.pop_front();
+        } else if self.pending_samples >= 256 || self.cursor >= self.buffer.len() {
+            run.track
+                .samples
+                .fetch_add(self.pending_samples, Ordering::Relaxed);
+            self.pending_samples = 0;
         }
         Some(sample as f32)
     }
