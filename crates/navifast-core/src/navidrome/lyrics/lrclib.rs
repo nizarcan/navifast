@@ -60,44 +60,76 @@ impl Lookup {
         {
             return Ok(Outcome::Ambiguous);
         }
-        let mut gate = self.gate.lock().await;
-        if gate.blocked.is_some_and(|until| until > Instant::now()) {
-            return Err("LRCLIB asked us to wait. Try again later.".into());
-        }
-        tokio::time::sleep_until(gate.ready.into()).await;
-        if gate
-            .client
-            .as_ref()
-            .is_none_or(|(configured, _)| configured != proxy)
-        {
-            let client = crate::http::client_builder(proxy)?
-                .user_agent(concat!(
-                    "Navifast/",
-                    env!("CARGO_PKG_VERSION"),
-                    " (",
-                    env!("CARGO_PKG_REPOSITORY"),
-                    ")"
-                ))
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(self.timeout)
-                .build()
-                .map_err(|_| "Could not connect to LRCLIB.")?;
-            gate.client = Some((proxy.clone(), client));
-        }
-        // Keep the delay even if changing songs aborts this request.
-        gate.ready = Instant::now() + SPACING;
-        let client = &gate.client.as_ref().unwrap().1;
-        let result = client
-            .get(&self.endpoint)
-            .query(&[
-                ("artist_name", song.artist.clone()),
-                ("track_name", song.title.clone()),
-                ("album_name", song.album.clone()),
-                ("duration", song.duration.to_string()),
-            ])
-            .send()
-            .await;
-        gate.ready = Instant::now() + SPACING;
+        let result = {
+            let mut gate = self.gate.lock().await;
+            if gate.blocked.is_some_and(|until| until > Instant::now()) {
+                return Err("LRCLIB asked us to wait. Try again later.".into());
+            }
+            tokio::time::sleep_until(gate.ready.into()).await;
+            if gate
+                .client
+                .as_ref()
+                .is_none_or(|(configured, _)| configured != proxy)
+            {
+                let client = crate::http::client_builder(proxy)?
+                    .user_agent(concat!(
+                        "Navifast/",
+                        env!("CARGO_PKG_VERSION"),
+                        " (",
+                        env!("CARGO_PKG_REPOSITORY"),
+                        ")"
+                    ))
+                    .redirect(reqwest::redirect::Policy::none())
+                    .timeout(self.timeout)
+                    .build()
+                    .map_err(|_| "Could not connect to LRCLIB.")?;
+                gate.client = Some((proxy.clone(), client));
+            }
+            // Keep the delay even if changing songs aborts this request.
+            gate.ready = Instant::now() + SPACING;
+            let client = &gate.client.as_ref().unwrap().1;
+            let result = client
+                .get(&self.endpoint)
+                .query(&[
+                    ("artist_name", song.artist.clone()),
+                    ("track_name", song.title.clone()),
+                    ("album_name", song.album.clone()),
+                    ("duration", song.duration.to_string()),
+                ])
+                .send()
+                .await;
+            gate.ready = Instant::now() + SPACING;
+            match result {
+                Ok(response) => {
+                    let status = response.status();
+                    if status.as_u16() == 429 || status.as_u16() == 503 {
+                        let delay = response
+                            .headers()
+                            .get(reqwest::header::RETRY_AFTER)
+                            .and_then(|s| s.to_str().ok())
+                            .and_then(|s| s.parse::<u64>().ok())
+                            .unwrap_or(60);
+                        // No automatic retry. Jitter also spreads explicit retries after the limit.
+                        let jitter = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_or(0, |d| u64::from(d.subsec_millis()) % 500);
+                        gate.blocked = Some(
+                            Instant::now()
+                                .checked_add(
+                                    Duration::from_secs(delay)
+                                        .saturating_add(Duration::from_millis(jitter)),
+                                )
+                                .unwrap_or_else(|| {
+                                    Instant::now() + Duration::from_secs(365 * 24 * 3600)
+                                }),
+                        );
+                        return Err("LRCLIB asked us to wait. Try again later.".into());
+                    }
+                    Ok(response)
+                }
+                Err(error) => Err(error),
+            }
+        };
         let mut response = result.map_err(|error| {
             if error.is_timeout() {
                 "LRCLIB did not respond in time. Try again."
@@ -106,26 +138,6 @@ impl Lookup {
             }
         })?;
         let status = response.status();
-        if status.as_u16() == 429 || status.as_u16() == 503 {
-            let delay = response
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|s| s.to_str().ok())
-                .and_then(|s| s.parse::<u64>().ok())
-                .unwrap_or(60);
-            // No automatic retry. Jitter also spreads explicit retries after the limit.
-            let jitter = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| u64::from(d.subsec_millis()) % 500);
-            gate.blocked = Some(
-                Instant::now()
-                    .checked_add(
-                        Duration::from_secs(delay).saturating_add(Duration::from_millis(jitter)),
-                    )
-                    .unwrap_or_else(|| Instant::now() + Duration::from_secs(365 * 24 * 3600)),
-            );
-            return Err("LRCLIB asked us to wait. Try again later.".into());
-        }
         if status == reqwest::StatusCode::NOT_FOUND {
             return Ok(Outcome::Missing);
         }
@@ -138,7 +150,10 @@ impl Lookup {
         {
             return Err("LRCLIB's lyrics are too large.".into());
         }
-        let mut body = Vec::new();
+        let capacity = response
+            .content_length()
+            .map_or(0, |n| (n as usize).min(MAX_BODY));
+        let mut body = Vec::with_capacity(capacity);
         while let Some(chunk) = response
             .chunk()
             .await
@@ -149,9 +164,14 @@ impl Lookup {
             }
             body.extend_from_slice(&chunk);
         }
-        let record: Record =
-            serde_json::from_slice(&body).map_err(|_| "LRCLIB returned invalid lyrics.")?;
-        record.lyrics(song)
+        let song = song.clone();
+        tokio::task::spawn_blocking(move || {
+            let record: Record =
+                serde_json::from_slice(&body).map_err(|_| "LRCLIB returned invalid lyrics.")?;
+            record.lyrics(&song)
+        })
+        .await
+        .map_err(|_| "LRCLIB lyrics parsing stopped.".to_owned())?
     }
 }
 

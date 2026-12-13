@@ -199,6 +199,10 @@ pub enum Request {
         path: std::path::PathBuf,
         json: String,
     },
+    SaveDeferred {
+        path: std::path::PathBuf,
+        serialize: Box<dyn FnOnce() -> Result<String, String> + Send>,
+    },
     OpenThemesFolder(std::path::PathBuf),
     Cancel,
     Shutdown,
@@ -429,7 +433,64 @@ impl Backend {
                         let _ = tokio::task::spawn_blocking(move || cache.configure(root, config, clear)).await;
                     }
                 });
+                enum SaveJob {
+                    File {
+                        path: std::path::PathBuf,
+                        json: String,
+                    },
+                    Deferred {
+                        path: std::path::PathBuf,
+                        serialize: Box<dyn FnOnce() -> Result<String, String> + Send>,
+                    },
+                    Session {
+                        path: std::path::PathBuf,
+                        snapshot: Option<Box<super::session::Session>>,
+                    },
+                }
+                let (save_actions, mut save_requests) = tokio::sync::mpsc::unbounded_channel::<SaveJob>();
+                let save_events = events.clone();
+                let save_wake = wake.clone();
+                let save_task = tokio::spawn(async move {
+                    while let Some(job) = save_requests.recv().await {
+                        match job {
+                            SaveJob::File { path, json } => {
+                                let result = tokio::task::spawn_blocking(move || write_text_atomic(&path, &json)).await;
+                                if !matches!(result, Ok(Ok(()))) {
+                                    let _ = save_events.send(Event::SaveFailed);
+                                    save_wake();
+                                }
+                            }
+                            SaveJob::Deferred { path, serialize } => {
+                                let result = tokio::task::spawn_blocking(move || {
+                                    let json = serialize().map_err(std::io::Error::other)?;
+                                    write_text_atomic(&path, &json)
+                                }).await;
+                                if !matches!(result, Ok(Ok(()))) {
+                                    let _ = save_events.send(Event::SaveFailed);
+                                    save_wake();
+                                }
+                            }
+                            SaveJob::Session { path, snapshot } => {
+                                let result = tokio::task::spawn_blocking(move || match snapshot {
+                                    Some(snapshot) => snapshot.write(&path),
+                                    None => match std::fs::remove_file(&path) {
+                                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                                        _ => Ok(()),
+                                    },
+                                }).await;
+                                if !matches!(result, Ok(Ok(()))) {
+                                    let _ = save_events.send(Event::SessionSaveFailed);
+                                    save_wake();
+                                }
+                            }
+                        }
+                    }
+                });
+                // Partition concurrency budgets so bulk covers, multi-page scans,
+                // and external LRCLIB calls never starve playback or navigation.
                 let permits = Arc::new(tokio::sync::Semaphore::new(4));
+                let cover_permits = Arc::new(tokio::sync::Semaphore::new(4));
+                let background_permits = Arc::new(tokio::sync::Semaphore::new(2));
                 let mut tasks = tokio::task::JoinSet::new();
                 let mut scrobbles = tokio::task::JoinSet::new();
                 let mut listening_reports = std::collections::VecDeque::new();
@@ -503,7 +564,7 @@ impl Backend {
                                     restores.abort_all();
                                     let events = events.clone();
                                     let wake = wake.clone();
-                                    let permits = permits.clone();
+                                    let permits = background_permits.clone();
                                     restores.spawn(async move {
                                         let result = super::session::restore(path, client, permits).await.map(|s| s.map(Box::new));
                                         let _ = events.send(Event::SessionRestored { session, token, result });
@@ -511,14 +572,7 @@ impl Backend {
                                     });
                                 }
                                 Request::SaveSession { path, snapshot } => {
-                                    let result = tokio::task::spawn_blocking(move || match snapshot {
-                                        Some(snapshot) => snapshot.write(&path),
-                                        None => match std::fs::remove_file(&path) {
-                                            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-                                            _ => Ok(()),
-                                        },
-                                    }).await;
-                                    if !matches!(result, Ok(Ok(()))) { let _ = events.send(Event::SessionSaveFailed); wake(); }
+                                    let _ = save_actions.send(SaveJob::Session { path, snapshot });
                                 }
                                 Request::ClearQueueAlbums => {
                                     queue_reads.abort_all();
@@ -548,14 +602,18 @@ impl Backend {
                                 Request::CancelStats => statistics.abort_all(),
                                 Request::CancelAutoplay => autoplay.abort_all(),
                                 Request::Forget { session } => {
-                                    // Persist revocation off the UI thread before queuing deletion.
-                                    // A locked keyring must not restore a signed-out account.
-                                    let revoked = credentials.revoke(Slot::Navidrome);
-                                    let deletion = credentials.lease(Slot::Navidrome).delete();
+                                    // Invalidate immediately so late writes cannot win, then persist
+                                    // the revocation marker off the Tokio worker before queuing deletion.
+                                    credentials.invalidate(Slot::Navidrome);
+                                    let creds = credentials.clone();
                                     let events = events.clone();
                                     let wake = wake.clone();
                                     deletions.spawn(async move {
-                                        let deleted = deletion.await;
+                                        let creds_revoke = creds.clone();
+                                        let revoked = tokio::task::spawn_blocking(move || creds_revoke.revoke(Slot::Navidrome))
+                                            .await
+                                            .unwrap_or(Err(crate::credentials::Error::Filesystem));
+                                        let deleted = creds.lease(Slot::Navidrome).delete().await;
                                         if revoked.is_err() || deleted.is_err() {
                                             let _ = events.send(Event::CredentialError {
                                                 session,
@@ -575,20 +633,32 @@ impl Backend {
                                     });
                                 }
                                 Request::Save { path, json } => {
-                                    // Serialize writes in request order, outside the UI thread.
-                                    let result = tokio::task::spawn_blocking(move || {
-                                        let parent = path.parent().ok_or_else(|| std::io::Error::other("No settings directory"))?;
-                                        std::fs::create_dir_all(parent)?;
-                                        let temporary = path.with_extension("json.tmp");
-                                        std::fs::write(&temporary, json)?;
-                                        crate::util::replace_file(&temporary, &path)
-                                    }).await;
-                                    if !matches!(result, Ok(Ok(()))) { let _=events.send(Event::SaveFailed); wake(); }
+                                    let _ = save_actions.send(SaveJob::File { path, json });
+                                }
+                                Request::SaveDeferred { path, serialize } => {
+                                    let _ = save_actions.send(SaveJob::Deferred { path, serialize });
+                                }
+                                Request::Cover { size, session, client, id, cached } => {
+                                    let events = events.clone();
+                                    let wake = wake.clone();
+                                    let cover_permits = cover_permits.clone();
+                                    tasks.spawn(async move {
+                                        let event = execute_cover(size, session, client, id, cached, Some(&cover_permits)).await;
+                                        if let Some(event) = event {
+                                            let _ = events.send(event);
+                                            wake();
+                                        }
+                                    });
                                 }
                                 request => {
                                     let events = events.clone();
                                     let wake = wake.clone();
-                                    let permits = permits.clone();
+                                    let permits = match request {
+                                        Request::Stats { .. }
+                                        | Request::Appearances { .. }
+                                        | Request::Lyrics { .. } => background_permits.clone(),
+                                        _ => permits.clone(),
+                                    };
                                     let lease = credentials.lease(Slot::Navidrome);
                                     let lyrics_provider = lyrics_provider.clone();
                                     let group = match request {
@@ -656,6 +726,8 @@ impl Backend {
                     }
                 }
                 tasks.abort_all();
+                drop(save_actions);
+                let _ = save_task.await;
                 drop(cache_actions);
                 let _ = cache_task.await;
                 drop(sync);
@@ -995,30 +1067,14 @@ async fn execute(
             client,
             id,
             cached,
-        } => {
-            let bytes = match cached {
-                Some(bytes) => Ok(bytes),
-                None => client.cover(&id, size).await.map(Arc::from),
-            };
-            let result = match bytes {
-                Ok(bytes) => tokio::task::spawn_blocking(move || decode_cover(bytes, size))
-                    .await
-                    .unwrap_or_else(|_| Err("Artwork could not be decoded.".into())),
-                Err(error) => Err(error),
-            };
-            Event::Cover {
-                size,
-                session,
-                id,
-                result,
-            }
-        }
+        } => return execute_cover(size, session, client, id, cached, None).await,
         Request::StreamingPlan { .. }
         | Request::CancelLyrics
         | Request::RestoreSession { .. }
         | Request::CancelSessionRestore
         | Request::SaveSession { .. }
         | Request::Save { .. }
+        | Request::SaveDeferred { .. }
         | Request::Forget { .. }
         | Request::OpenThemesFolder(_)
         | Request::CancelCollection
@@ -1038,6 +1094,50 @@ async fn execute(
         | Request::Downloads(_)
         | Request::Shutdown => return None,
     })
+}
+
+async fn execute_cover(
+    size: CoverSize,
+    session: u64,
+    client: Client,
+    id: String,
+    cached: Option<Arc<[u8]>>,
+    permits: Option<&tokio::sync::Semaphore>,
+) -> Option<Event> {
+    // Local re-decodes never touch the network; HTTP fetches release their
+    // permit before blocking image decode.
+    let bytes = match cached {
+        Some(bytes) => Ok(bytes),
+        None => {
+            let _permit = match permits {
+                Some(permits) => Some(permits.acquire().await.ok()?),
+                None => None,
+            };
+            client.cover(&id, size).await.map(Arc::from)
+        }
+    };
+    let result = match bytes {
+        Ok(bytes) => tokio::task::spawn_blocking(move || decode_cover(bytes, size))
+            .await
+            .unwrap_or_else(|_| Err("Artwork could not be decoded.".into())),
+        Err(error) => Err(error),
+    };
+    Some(Event::Cover {
+        size,
+        session,
+        id,
+        result,
+    })
+}
+
+fn write_text_atomic(path: &std::path::Path, json: &str) -> std::io::Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| std::io::Error::other("No settings directory"))?;
+    std::fs::create_dir_all(parent)?;
+    let temporary = path.with_extension("json.tmp");
+    std::fs::write(&temporary, json)?;
+    crate::util::replace_file(&temporary, path)
 }
 
 fn decode_cover(bytes: Arc<[u8]>, size: CoverSize) -> Result<Cover, String> {

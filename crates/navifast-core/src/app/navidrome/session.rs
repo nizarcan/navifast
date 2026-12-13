@@ -1,6 +1,10 @@
 //! Checkpoint on edits/pause/exit and at most once per ten seconds of playback.
 use super::{App, Request, Transport};
-use crate::navidrome::session::{Restored, Session};
+use crate::navidrome::{
+    queue::snapshot::Snapshot,
+    session::{Restored, Session},
+};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -12,6 +16,8 @@ pub(super) struct State {
     last_write: Option<Instant>,
     position: f64,
     paused: bool,
+    cached_queue: Option<(u64, Arc<Snapshot>)>,
+    cached_rows: Option<(usize, usize, Arc<Vec<String>>)>,
 }
 
 impl App {
@@ -157,12 +163,33 @@ impl App {
         let Some(client) = &self.client else {
             return;
         };
-        let mut snapshot = Session::new(client.scope.clone(), self.transport.queue.snapshot());
+        let queue_rev = self.transport.queue.revision();
+        let queue_snapshot = match &self.listening_session.cached_queue {
+            Some((rev, snap)) if *rev == queue_rev => snap.clone(),
+            _ => {
+                let snap = Arc::new(self.transport.queue.snapshot());
+                self.listening_session.cached_queue = Some((queue_rev, snap.clone()));
+                snap
+            }
+        };
+        let rows_key = (
+            self.transport.collection_rows.as_ptr() as usize,
+            self.transport.collection_rows.len(),
+        );
+        let rows = match &self.listening_session.cached_rows {
+            Some((ptr, len, cached)) if (*ptr, *len) == rows_key => cached.clone(),
+            _ => {
+                let cached = Arc::new(self.transport.collection_rows.clone());
+                self.listening_session.cached_rows = Some((rows_key.0, rows_key.1, cached.clone()));
+                cached
+            }
+        };
+        let mut snapshot = Session::new(client.scope.clone(), queue_snapshot);
         snapshot.position = self.transport.position;
         snapshot.repeat = self.transport.repeat.api_name().into();
         snapshot.album = self.playing_album.as_ref().map(|a| a.id.clone());
         snapshot.playlist = self.playing_playlist.clone();
-        snapshot.rows = self.transport.collection_rows.clone();
+        snapshot.rows = rows;
         self.backend.send(Request::SaveSession {
             path: self.session_path(),
             snapshot: Some(Box::new(snapshot)),

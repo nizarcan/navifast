@@ -743,19 +743,21 @@ impl App {
 
     pub fn save(&mut self) {
         self.preferences.recent_contexts = self.presentation.recent_contexts.clone();
-        if !self.demo
-            && let Ok(json) = serde_json::to_string_pretty(&self.preferences)
-        {
-            self.backend.send(Request::Save {
+        if !self.demo {
+            let preferences = self.preferences.clone();
+            self.backend.send(Request::SaveDeferred {
                 path: self.dirs.config.join("navidrome.json"),
-                json,
+                serialize: Box::new(move || {
+                    serde_json::to_string_pretty(&preferences).map_err(|e| e.to_string())
+                }),
             });
-            if let Ok(json) = serde_json::to_string_pretty(&self.presentation.settings) {
-                self.backend.send(Request::Save {
-                    path: self.dirs.settings_file(),
-                    json,
-                });
-            }
+            let settings = self.presentation.settings.clone();
+            self.backend.send(Request::SaveDeferred {
+                path: self.dirs.settings_file(),
+                serialize: Box::new(move || {
+                    serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())
+                }),
+            });
         }
         self.dirty = None;
     }

@@ -14,17 +14,35 @@ use std::{
 const VERSION: u32 = 1;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 
+fn serialize_arc<T: Serialize, S: serde::Serializer>(
+    value: &Arc<T>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    value.as_ref().serialize(serializer)
+}
+
+fn deserialize_arc<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Arc<T>, D::Error> {
+    T::deserialize(deserializer).map(Arc::new)
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Session {
     version: u32,
     scope: String,
-    pub queue: Snapshot,
+    #[serde(serialize_with = "serialize_arc", deserialize_with = "deserialize_arc")]
+    pub queue: Arc<Snapshot>,
     pub position: f64,
     pub repeat: String,
     pub album: Option<String>,
     pub playlist: Option<String>,
-    #[serde(default)]
-    pub rows: Vec<String>,
+    #[serde(
+        default,
+        serialize_with = "serialize_arc",
+        deserialize_with = "deserialize_arc"
+    )]
+    pub rows: Arc<Vec<String>>,
 }
 
 pub struct Restored {
@@ -37,16 +55,16 @@ pub struct Restored {
 }
 
 impl Session {
-    pub fn new(scope: String, queue: Snapshot) -> Self {
+    pub fn new(scope: String, queue: impl Into<Arc<Snapshot>>) -> Self {
         Self {
             version: VERSION,
             scope,
-            queue,
+            queue: queue.into(),
             position: 0.0,
             repeat: "off".into(),
             album: None,
             playlist: None,
-            rows: Vec::new(),
+            rows: Arc::new(Vec::new()),
         }
     }
 
@@ -86,7 +104,7 @@ impl Session {
                 inner: BufWriter::new(file),
                 remaining: MAX_BYTES as usize,
             };
-            serde_json::to_writer_pretty(&mut writer, self).map_err(std::io::Error::other)?;
+            serde_json::to_writer(&mut writer, self).map_err(std::io::Error::other)?;
             writer.flush()
         })
     }
@@ -171,7 +189,7 @@ pub async fn restore(
         }
     }
     let original = saved.queue.current_id();
-    let (mut queue, kept) = saved.queue.restore(&songs);
+    let (mut queue, kept) = Arc::unwrap_or_clone(saved.queue).restore(&songs);
     let pending: Vec<_> = queue
         .upcoming()
         .iter()
@@ -341,7 +359,12 @@ mod tests {
         let mut saved = Session::new(client.scope.clone(), queue.snapshot());
         saved.position = 80.0;
         saved.repeat = "context".into();
-        saved.rows = vec!["gone".into(), "dup0".into(), "dup1".into(), "last".into()];
+        saved.rows = Arc::new(vec![
+            "gone".into(),
+            "dup0".into(),
+            "dup1".into(),
+            "last".into(),
+        ]);
         saved.write(&path).unwrap();
         let restored = restore(
             path.clone(),
