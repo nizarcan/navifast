@@ -85,7 +85,7 @@ struct ReadAhead {
 
 #[derive(Default)]
 struct DownloadState {
-    blocks: VecDeque<io::Result<Vec<u8>>>,
+    blocks: VecDeque<(u64, io::Result<Vec<u8>>)>,
     next: u64,
     revision: u64,
     finished: bool,
@@ -179,22 +179,49 @@ impl HttpSource {
 
     fn fetch(&mut self) -> io::Result<()> {
         let mut state = self.ahead.state.lock().unwrap_or_else(|p| p.into_inner());
-        if self.position != self.start + self.bytes.len() as u64 {
-            // Decoder probes and seeks can jump anywhere. Retire both queued
-            // blocks and the in-flight result before requesting that position.
+        let aligned = (self.position / BLOCK) * BLOCK;
+        // Reuse already-buffered read-ahead blocks on forward seeks before
+        // discarding the queue and starting a new HTTP range request.
+        if let Some(hit) = state.blocks.iter().position(|(start, block)| {
+            block.as_ref().is_ok_and(|bytes| {
+                self.position >= *start && self.position < *start + bytes.len() as u64
+            })
+        }) {
+            state.blocks.drain(..hit);
+            let (start, block) = state.blocks.pop_front().unwrap();
+            self.ahead.changed.notify_one();
+            self.start = start;
+            self.bytes = block?;
+            return Ok(());
+        }
+        let next_matches = state
+            .blocks
+            .front()
+            .is_some_and(|(start, _)| *start == aligned)
+            || (state.blocks.is_empty() && state.next == aligned && !state.finished);
+        if !next_matches {
+            // Decoder probes and seeks can jump anywhere. Align fetches to BLOCK
+            // boundaries so cached ranges never overlap on disk.
             state.revision = state.revision.wrapping_add(1);
             state.blocks.clear();
-            state.next = self.position;
+            state.next = aligned;
             state.finished = false;
             self.ahead.changed.notify_one();
         }
         loop {
             self.check()?;
-            if let Some(block) = state.blocks.pop_front() {
+            if let Some((start, block)) = state.blocks.pop_front() {
                 self.ahead.changed.notify_one();
-                self.bytes = block?;
-                self.start = self.position;
-                return Ok(());
+                let bytes = block?;
+                if self.position >= start && self.position < start + bytes.len() as u64 {
+                    self.start = start;
+                    self.bytes = bytes;
+                    return Ok(());
+                }
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "The server returned incomplete audio.",
+                ));
             }
             if state.finished {
                 return Err(io::Error::new(
@@ -281,7 +308,7 @@ impl Download {
                 }
                 Err(_) => state.finished = true,
             }
-            state.blocks.push_back(block);
+            state.blocks.push_back((position, block));
             ahead.changed.notify_one();
         }
     }

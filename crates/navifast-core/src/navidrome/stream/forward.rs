@@ -1,17 +1,37 @@
 //! A converted HTTP body is a forward stream, regardless of estimated lengths.
+//! Network reads and cache persistence run on a bounded read-ahead thread so
+//! jitter or disk writes never stall audio decoding.
 use super::*;
 
+const FORWARD_QUEUE_BLOCKS: usize = READ_AHEAD_BLOCKS;
+const FORWARD_CHUNK: usize = 64 * 1024;
+
+#[derive(Default)]
+struct ForwardAhead {
+    state: Mutex<ForwardState>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct ForwardState {
+    blocks: VecDeque<io::Result<Vec<u8>>>,
+    finished: bool,
+    stopped: bool,
+}
+
 pub(crate) struct ForwardSource {
-    response: Option<reqwest::blocking::Response>,
+    ahead: Option<Arc<ForwardAhead>>,
     cache: Option<super::super::cache::Lease>,
     cached_length: Option<u64>,
     position: u64,
     pending: Vec<u8>,
+    pending_offset: usize,
     cached_start: u64,
     current: Arc<AtomicU64>,
     generation: u64,
     guard: Option<Arc<AtomicU8>>,
 }
+
 impl ForwardSource {
     #[cfg(test)]
     pub fn open(
@@ -37,11 +57,12 @@ impl ForwardSource {
             .and_then(super::super::cache::Lease::complete_length)
         {
             return Ok(Self {
-                response: None,
+                ahead: None,
                 cache,
                 cached_length: Some(length),
                 position: 0,
                 pending: Vec::new(),
+                pending_offset: 0,
                 cached_start: 0,
                 current,
                 generation,
@@ -61,12 +82,30 @@ impl ForwardSource {
                 "The audio request was redirected. Use your server's final URL.",
             ));
         }
+        let ahead = Arc::new(ForwardAhead::default());
+        let worker = ahead.clone();
+        let worker_current = current.clone();
+        let worker_guard = guard.clone();
+        let worker_cache = cache.clone();
+        std::thread::Builder::new()
+            .name("navifast-forward".into())
+            .spawn(move || {
+                forward_reader(
+                    response,
+                    worker_cache,
+                    &worker,
+                    &worker_current,
+                    generation,
+                    worker_guard.as_deref(),
+                );
+            })?;
         Ok(Self {
-            response: Some(response),
-            cache,
+            ahead: Some(ahead),
+            cache: None,
             cached_length: None,
             position: 0,
             pending: Vec::new(),
+            pending_offset: 0,
             cached_start: 0,
             current,
             generation,
@@ -74,6 +113,105 @@ impl ForwardSource {
         })
     }
 }
+
+fn forward_reader(
+    mut response: reqwest::blocking::Response,
+    cache: Option<super::super::cache::Lease>,
+    ahead: &ForwardAhead,
+    current: &AtomicU64,
+    generation: u64,
+    guard: Option<&AtomicU8>,
+) {
+    let mut cache_buf = if cache.is_some() {
+        Vec::with_capacity(BLOCK as usize)
+    } else {
+        Vec::new()
+    };
+    let mut total = 0u64;
+    loop {
+        {
+            let mut state = ahead.state.lock().unwrap_or_else(|p| p.into_inner());
+            while !state.stopped
+                && check_generation(current, generation, guard).is_ok()
+                && state.blocks.len() >= FORWARD_QUEUE_BLOCKS
+            {
+                state = ahead.changed.wait(state).unwrap_or_else(|p| p.into_inner());
+            }
+            if state.stopped || check_generation(current, generation, guard).is_err() {
+                return;
+            }
+        }
+        let mut chunk = vec![0u8; FORWARD_CHUNK];
+        match response.read(&mut chunk) {
+            Ok(0) => {
+                if check_generation(current, generation, guard).is_ok()
+                    && let Some(cache) = &cache
+                {
+                    if !cache_buf.is_empty() {
+                        cache.store(total - cache_buf.len() as u64, &cache_buf, None);
+                        cache_buf.clear();
+                    }
+                    cache.finish(total);
+                }
+                let mut state = ahead.state.lock().unwrap_or_else(|p| p.into_inner());
+                state.finished = true;
+                ahead.changed.notify_one();
+                return;
+            }
+            Ok(count) => {
+                chunk.truncate(count);
+                if check_generation(current, generation, guard).is_err() {
+                    return;
+                }
+                if let Some(cache) = &cache {
+                    let mut slice = chunk.as_slice();
+                    while !slice.is_empty() {
+                        let take = slice.len().min(BLOCK as usize - cache_buf.len());
+                        cache_buf.extend_from_slice(&slice[..take]);
+                        slice = &slice[take..];
+                        total += take as u64;
+                        if cache_buf.len() == BLOCK as usize {
+                            cache.store(total - BLOCK, &cache_buf, None);
+                            cache_buf.clear();
+                        }
+                    }
+                } else {
+                    total += count as u64;
+                }
+                let mut state = ahead.state.lock().unwrap_or_else(|p| p.into_inner());
+                if state.stopped {
+                    return;
+                }
+                state.blocks.push_back(Ok(chunk));
+                ahead.changed.notify_one();
+            }
+            Err(error) => {
+                let mut state = ahead.state.lock().unwrap_or_else(|p| p.into_inner());
+                if !state.stopped {
+                    state.blocks.push_back(Err(io::Error::new(
+                        error.kind(),
+                        "The converted audio stream was interrupted. Retry or choose another quality.",
+                    )));
+                    state.finished = true;
+                    ahead.changed.notify_one();
+                }
+                return;
+            }
+        }
+    }
+}
+
+impl Drop for ForwardSource {
+    fn drop(&mut self) {
+        if let Some(ahead) = &self.ahead {
+            let mut state = ahead.state.lock().unwrap_or_else(|p| p.into_inner());
+            state.stopped = true;
+            state.blocks.clear();
+            ahead.changed.notify_one();
+        }
+    }
+}
+
 impl Read for ForwardSource {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         check_generation(&self.current, self.generation, self.guard.as_deref())?;
@@ -86,8 +224,15 @@ impl Read for ForwardSource {
             }
             // Decode reads can be tiny. Verify each disk block once and reuse it.
             if self.position >= self.cached_start + self.pending.len() as u64 {
-                self.pending = self.cache.as_ref().and_then(|cache| cache.read(self.position, BLOCK as usize))
-                    .ok_or_else(|| io::Error::other("Cached audio is unavailable. Clear the audio cache in Settings and try again."))?;
+                self.pending = self
+                    .cache
+                    .as_ref()
+                    .and_then(|cache| cache.read(self.position, BLOCK as usize))
+                    .ok_or_else(|| {
+                        io::Error::other(
+                            "Cached audio is unavailable. Clear the audio cache in Settings and try again.",
+                        )
+                    })?;
                 self.cached_start = self.position;
             }
             let offset = (self.position - self.cached_start) as usize;
@@ -98,48 +243,32 @@ impl Read for ForwardSource {
             self.position += count as u64;
             return Ok(count);
         }
-        let count = self
-            .response
-            .as_mut()
-            .expect("network source")
-            .read(buffer)
-            .map_err(|error| {
-                io::Error::new(
-                    error.kind(),
-                    "The converted audio stream was interrupted. Retry or choose another quality.",
-                )
-            })?;
-        check_generation(&self.current, self.generation, self.guard.as_deref())?;
-        if let Some(cache) = &self.cache {
-            let mut bytes = &buffer[..count];
-            while !bytes.is_empty() {
-                let take = bytes.len().min(BLOCK as usize - self.pending.len());
-                self.pending.extend_from_slice(&bytes[..take]);
-                bytes = &bytes[take..];
-                self.position += take as u64;
-                if self.pending.len() == BLOCK as usize {
-                    cache.store(
-                        self.position - self.pending.len() as u64,
-                        &self.pending,
-                        None,
-                    );
-                    self.pending.clear();
+        if self.pending_offset >= self.pending.len() {
+            let ahead = self.ahead.as_ref().expect("network source");
+            let mut state = ahead.state.lock().unwrap_or_else(|p| p.into_inner());
+            loop {
+                check_generation(&self.current, self.generation, self.guard.as_deref())?;
+                if let Some(block) = state.blocks.pop_front() {
+                    ahead.changed.notify_one();
+                    self.pending = block?;
+                    self.pending_offset = 0;
+                    break;
                 }
-            }
-            if count == 0 {
-                if !self.pending.is_empty() {
-                    cache.store(
-                        self.position - self.pending.len() as u64,
-                        &self.pending,
-                        None,
-                    );
-                    self.pending.clear();
+                if state.finished {
+                    return Ok(0);
                 }
-                cache.finish(self.position);
+                state = ahead
+                    .changed
+                    .wait_timeout(state, CANCEL_POLL)
+                    .unwrap_or_else(|p| p.into_inner())
+                    .0;
             }
-        } else {
-            self.position += count as u64;
         }
+        let count = (self.pending.len() - self.pending_offset).min(buffer.len());
+        buffer[..count]
+            .copy_from_slice(&self.pending[self.pending_offset..self.pending_offset + count]);
+        self.pending_offset += count;
+        self.position += count as u64;
         Ok(count)
     }
 }
