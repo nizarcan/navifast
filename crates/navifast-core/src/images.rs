@@ -1,11 +1,18 @@
 //! Extract a representative album-art color.
 use std::collections::HashMap;
+
 pub fn accent_color(bytes: &[u8]) -> Option<[u8; 3]> {
     let decoded = image::load_from_memory(bytes).ok()?;
-    let small = decoded.thumbnail(48, 48).to_rgb8();
+    let small = decoded.thumbnail(48, 48).to_rgba8();
+    accent_color_from_rgba(&small)
+}
+
+/// Extract a representative color from an already-decoded small RGBA preview,
+/// avoiding a second full image decode.
+pub fn accent_color_from_rgba(small: &image::RgbaImage) -> Option<[u8; 3]> {
     let mut buckets: HashMap<(u8, u8, u8), (u64, [u64; 3])> = HashMap::new();
     for pixel in small.pixels() {
-        let [r, g, b] = pixel.0;
+        let [r, g, b, _] = pixel.0;
         let (max, min) = (r.max(g).max(b) as f32, r.min(g).min(b) as f32);
         let saturation = if max == 0.0 { 0.0 } else { (max - min) / max };
         let lightness = (max + min) / 510.0;

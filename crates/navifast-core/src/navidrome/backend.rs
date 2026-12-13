@@ -1060,12 +1060,13 @@ fn decode_cover(bytes: Arc<[u8]>, size: CoverSize) -> Result<Cover, String> {
     };
     let preview = image.thumbnail(64, 64).into_rgba8();
     let image = image.into_rgba8();
+    let color = (size != CoverSize::Original)
+        .then(|| crate::images::accent_color_from_rgba(&preview))
+        .flatten();
     Ok(Cover {
         image,
         preview,
-        color: (size != CoverSize::Original)
-            .then(|| crate::images::accent_color(&bytes))
-            .flatten(),
+        color,
         bytes,
     })
 }

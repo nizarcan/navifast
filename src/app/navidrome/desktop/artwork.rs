@@ -60,8 +60,9 @@ impl Covers {
     }
 
     pub fn maintain(&mut self) {
+        let before = self.held.len();
         self.held.retain(|_, held| held.strong_count() > 0);
-        if self.over_budget {
+        if self.over_budget && self.held.len() < before {
             self.trim(32 * 1024 * 1024, 64 * 1024 * 1024);
         }
     }
@@ -98,10 +99,13 @@ impl Covers {
             self.over_budget = false;
             return;
         }
+        let need_evict = retained > retained_budget;
         let mut keys: Vec<_> = self
             .items
             .iter()
-            .filter(|(key, _)| !self.held.contains_key(*key))
+            .filter(|(key, entry)| {
+                !self.held.contains_key(*key) && (need_evict || entry.full.is_some())
+            })
             .map(|(k, e)| (e.used, k.clone()))
             .collect();
         keys.sort_by_key(|(used, _)| *used);
