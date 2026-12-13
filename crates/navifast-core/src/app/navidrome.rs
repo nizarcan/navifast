@@ -216,6 +216,9 @@ pub struct App {
     pub restoring_login: bool,
     pub preferences: Preferences,
     pub albums: Vec<Album>,
+    pub albums_revision: u64,
+    pub playlists_revision: u64,
+    pub recency_revision: u64,
     pub album: Option<Album>,
     pub list_loading: bool,
     pub album_loading: bool,
@@ -387,6 +390,9 @@ impl App {
             restoring_login: !demo,
             preferences,
             albums: Vec::new(),
+            albums_revision: 0,
+            playlists_revision: 0,
+            recency_revision: 0,
             album: None,
             list_loading: false,
             album_loading: false,
@@ -518,6 +524,8 @@ impl App {
                 self.presentation.history_index = 0;
                 self.pending_play = None;
                 self.albums.clear();
+                self.albums_revision = self.albums_revision.wrapping_add(1);
+                self.playlists_revision = self.playlists_revision.wrapping_add(1);
                 self.album = None;
                 self.requested_covers.clear();
                 self.home_artist_covers.clear();
@@ -729,6 +737,7 @@ impl App {
             self.preferences.recent_contexts.clear();
             self.presentation.recent_contexts.clear();
             self.preferences.home_history = Default::default();
+            self.recency_revision = self.recency_revision.wrapping_add(1);
             self.preferences.streaming_quality = Default::default();
         }
         self.preferences.server = server.into();
@@ -814,6 +823,7 @@ impl App {
             self.presentation.recent_contexts.retain(|old| old != &uri);
             self.presentation.recent_contexts.insert(0, uri);
             self.presentation.recent_contexts.truncate(100);
+            self.recency_revision = self.recency_revision.wrapping_add(1);
             self.mark_dirty();
         }
         self.reset_autoplay();
@@ -978,8 +988,10 @@ impl App {
                             self.has_more = albums.len() == PAGE_SIZE;
                             if offset == 0 {
                                 self.albums = albums;
+                                self.albums_revision = self.albums_revision.wrapping_add(1);
                             } else if offset == self.albums.len() {
                                 self.albums.extend(albums);
+                                self.albums_revision = self.albums_revision.wrapping_add(1);
                             }
                             self.migrate_home_history();
                         }

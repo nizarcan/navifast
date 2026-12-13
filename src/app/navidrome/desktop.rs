@@ -100,6 +100,7 @@ pub(crate) struct State {
     pub(crate) album_years: [TextEdit; 2],
     pub(crate) album_year_error: bool,
     pub(crate) library_search: bool,
+    pub(crate) library_shelf: RefCell<views::library_shelf::Cache>,
     pub(crate) home_expanded: [bool; 2],
     #[cfg(feature = "navidrome-demo")]
     demo_scroll_end: bool,
@@ -393,6 +394,7 @@ impl State {
             },
             album_year_error: false,
             library_search: false,
+            library_shelf: RefCell::default(),
             home_expanded: [launch.demo && flags.contains(&"home-expanded"); 2],
             #[cfg(feature = "navidrome-demo")]
             demo_scroll_end: launch.demo
@@ -808,6 +810,7 @@ impl State {
             self.artist_views.clear();
             self.table = Default::default();
             self.library_filter.clear();
+            self.library_shelf.borrow_mut().clear();
             self.playlist_name.clear();
             self.library_search = false;
             self.home_expanded = [false; 2];

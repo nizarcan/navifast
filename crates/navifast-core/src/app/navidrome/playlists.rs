@@ -372,14 +372,21 @@ impl App {
     pub(super) fn apply_playlist_overlays(&mut self) {
         let state = &mut self.presentation.navidrome_playlists;
         if let Some(list) = state.list.get_mut() {
+            let mut changed = false;
             for (id, p) in &state.overlays {
                 if let Some(p) = p {
                     if !list.iter().any(|v| &v.id == id) {
                         list.push(p.named());
+                        changed = true;
                     }
                 } else {
+                    let before = list.len();
                     list.retain(|v| &v.id != id);
+                    changed |= list.len() != before;
                 }
+            }
+            if changed {
+                self.playlists_revision = self.playlists_revision.wrapping_add(1);
             }
         }
         if let Some(destinations) = state.destinations.get_mut() {
@@ -463,6 +470,7 @@ impl App {
                     });
                 }
                 state.list.refresh(result);
+                self.playlists_revision = self.playlists_revision.wrapping_add(1);
             }
             Event::PlaylistDestinations { session, result } if session == self.session => {
                 state.destinations = Loadable::from_result(result);
@@ -491,6 +499,7 @@ impl App {
                             state.overlays.remove(&id);
                             if let Some(list) = state.list.get_mut() {
                                 list.retain(|p| p.id != id);
+                                self.playlists_revision = self.playlists_revision.wrapping_add(1);
                             }
                             for page in &mut self.presentation.history {
                                 if page == &Page::Playlist(super::encode(&id)) {
@@ -518,6 +527,7 @@ impl App {
                         self.preferences.home_history.collections.retain(|entry| {
                             entry.kind != super::home::Kind::Playlist || entry.id != id
                         });
+                        self.recency_revision = self.recency_revision.wrapping_add(1);
                         self.dirty.get_or_insert_with(Instant::now);
                         state.overlays.insert(id.clone(), None);
                         if let Some(destinations) = state.destinations.get_mut() {
@@ -532,6 +542,7 @@ impl App {
                                 && !list.iter().any(|item| item.id == p.id)
                             {
                                 list.push(p.named());
+                                self.playlists_revision = self.playlists_revision.wrapping_add(1);
                             }
                             if let Some(destinations) = state.destinations.get_mut()
                                 && !destinations.iter().any(|item| item.id == p.id)
@@ -551,6 +562,7 @@ impl App {
                             state.overlays.remove(id);
                             if let Some(list) = state.list.get_mut() {
                                 list.retain(|p| &p.id != id);
+                                self.playlists_revision = self.playlists_revision.wrapping_add(1);
                             }
                             if self.presentation.navidrome_search.collection_page
                                 == Some(Page::Playlist(super::encode(id)))
@@ -611,6 +623,7 @@ impl App {
                     .collect()
             })
         };
+        self.playlists_revision = self.playlists_revision.wrapping_add(1);
     }
 }
 

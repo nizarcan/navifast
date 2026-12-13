@@ -3,6 +3,96 @@ use super::*;
 use crate::app::navidrome::home::Kind;
 use crate::settings::{LibraryContent, LibrarySort};
 use std::borrow::Cow;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+#[derive(PartialEq, Eq)]
+struct CacheKey {
+    session: u64,
+    content: LibraryContent,
+    sort: LibrarySort,
+    filter: String,
+    albums_rev: u64,
+    albums_len: usize,
+    albums_ptr: usize,
+    playlists_rev: u64,
+    playlists_len: usize,
+    playlists_ptr: usize,
+    recency_rev: u64,
+    recency_len: usize,
+}
+
+#[derive(Default)]
+pub(crate) struct Cache {
+    key: Option<CacheKey>,
+    entries: Rc<Vec<Entry>>,
+    generation: u64,
+}
+
+impl Cache {
+    pub(crate) fn clear(&mut self) {
+        self.key = None;
+        self.entries = Rc::default();
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    fn entries(&mut self, app: &navidrome::App, filter: &str) -> (Rc<Vec<Entry>>, u64) {
+        let content = app.presentation.settings.library_content;
+        let sort = selected_sort(app);
+        let playlists = app.presentation.navidrome_playlists.list.get();
+        let (playlists_len, playlists_ptr) =
+            playlists.map_or((0, 0), |list| (list.len(), list.as_ptr() as usize));
+        let recency_len = if sort == LibrarySort::RecentlyPlayed {
+            if content == LibraryContent::Albums {
+                app.presentation.recent_contexts.len()
+            } else {
+                app.preferences.home_history.collections.len()
+            }
+        } else {
+            0
+        };
+        let recency_rev = if sort == LibrarySort::RecentlyPlayed {
+            app.recency_revision
+        } else {
+            0
+        };
+        let hit = self.key.as_ref().is_some_and(|key| {
+            key.session == app.session
+                && key.content == content
+                && key.sort == sort
+                && key.filter == filter
+                && key.albums_rev == app.albums_revision
+                && key.albums_len == app.albums.len()
+                && key.albums_ptr == app.albums.as_ptr() as usize
+                && key.playlists_rev == app.playlists_revision
+                && key.playlists_len == playlists_len
+                && key.playlists_ptr == playlists_ptr
+                && key.recency_rev == recency_rev
+                && key.recency_len == recency_len
+        });
+        if hit {
+            return (self.entries.clone(), self.generation);
+        }
+        let lowered = filter.to_lowercase();
+        self.entries = Rc::new(entries(app, &lowered));
+        self.generation = self.generation.wrapping_add(1);
+        self.key = Some(CacheKey {
+            session: app.session,
+            content,
+            sort,
+            filter: filter.to_owned(),
+            albums_rev: app.albums_revision,
+            albums_len: app.albums.len(),
+            albums_ptr: app.albums.as_ptr() as usize,
+            playlists_rev: app.playlists_revision,
+            playlists_len,
+            playlists_ptr,
+            recency_rev,
+            recency_len,
+        });
+        (self.entries.clone(), self.generation)
+    }
+}
 
 pub(super) fn title(content: LibraryContent) -> &'static str {
     match content {
@@ -115,25 +205,42 @@ fn entries(app: &navidrome::App, filter: &str) -> Vec<Entry> {
     match selected_sort(app) {
         LibrarySort::Name => entries.sort_by_cached_key(|entry| {
             let item = entry.item(app);
-            (item.name.to_lowercase(), item.key())
+            (
+                item.name.to_lowercase(),
+                if item.kind == Kind::Album { 0u8 } else { 1u8 },
+                item.id.to_owned(),
+            )
         }),
-        LibrarySort::RecentlyPlayed => entries.sort_by_cached_key(|entry| {
-            let item = entry.item(app);
+        LibrarySort::RecentlyPlayed => {
             if content == LibraryContent::Albums {
-                let uri = format!("navidrome:album:{}", navidrome::encode(item.id));
-                app.presentation
-                    .recent_contexts
-                    .iter()
-                    .position(|key| key == &uri)
+                let mut recent = HashMap::with_capacity(app.presentation.recent_contexts.len());
+                for (pos, uri) in app.presentation.recent_contexts.iter().enumerate() {
+                    if let Some(id) = uri
+                        .strip_prefix("navidrome:album:")
+                        .and_then(navidrome::decode)
+                    {
+                        recent.entry(id).or_insert(pos);
+                    }
+                }
+                entries.sort_by_cached_key(|entry| {
+                    let item = entry.item(app);
+                    recent.get(item.id).copied().unwrap_or(usize::MAX)
+                });
             } else {
-                app.preferences
-                    .home_history
-                    .collections
-                    .iter()
-                    .position(|old| old.kind == item.kind && old.id == item.id)
+                let mut recent =
+                    HashMap::with_capacity(app.preferences.home_history.collections.len());
+                for (pos, old) in app.preferences.home_history.collections.iter().enumerate() {
+                    recent.entry((old.kind, old.id.as_str())).or_insert(pos);
+                }
+                entries.sort_by_cached_key(|entry| {
+                    let item = entry.item(app);
+                    recent
+                        .get(&(item.kind, item.id))
+                        .copied()
+                        .unwrap_or(usize::MAX)
+                });
             }
-            .unwrap_or(usize::MAX)
-        }),
+        }
         _ => {}
     }
     entries
@@ -154,7 +261,10 @@ pub(super) fn list(v: &Paint<'_>, width: f32) -> El {
     };
     let edge = (layout.card_width - 14.).max(1.);
     let (p, scale, zoom) = (v.p, v.scale, v.zoom);
-    let order = std::rc::Rc::new(entries(app, &v.s.library_filter.text.to_lowercase()));
+    let (order, _) =
+        v.s.library_shelf
+            .borrow_mut()
+            .entries(app, &v.s.library_filter.text);
     let keys = order.clone();
     let mut list = col()
         .key("sidebar-albums")
@@ -276,4 +386,89 @@ pub(super) fn list(v: &Paint<'_>, width: f32) -> El {
             band
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::navidrome::api::Album;
+    use crate::settings::LibraryShelf;
+
+    fn demo_app() -> navidrome::App {
+        let root =
+            std::env::temp_dir().join(format!("navifast-shelf-{:016x}", rand::random::<u64>()));
+        let dirs = crate::paths::AppDirs {
+            config: root.join("config"),
+            state: root.join("state"),
+            cache: root.join("cache"),
+        };
+        let mut app = navidrome::App::with_host(dirs, None, true, std::sync::Arc::new(|| {}));
+        app.albums = vec![
+            Album {
+                id: "a1".into(),
+                name: "Beta".into(),
+                artist: "Artist One".into(),
+                ..Default::default()
+            },
+            Album {
+                id: "a2".into(),
+                name: "Alpha".into(),
+                artist: "Artist Two".into(),
+                ..Default::default()
+            },
+        ];
+        app.albums_revision = 1;
+        app
+    }
+
+    #[test]
+    fn cache_reuses_order_and_invalidates_on_changes() {
+        let mut app = demo_app();
+        app.presentation
+            .settings
+            .library_sort
+            .insert(LibraryShelf::Albums, LibrarySort::Name);
+        let mut cache = Cache::default();
+
+        let (first, rev1) = cache.entries(&app, "");
+        let (second, rev2) = cache.entries(&app, "");
+        assert!(Rc::ptr_eq(&first, &second));
+        assert_eq!(rev1, rev2);
+        assert_eq!(
+            first
+                .iter()
+                .map(|entry| entry.item(&app).id)
+                .collect::<Vec<_>>(),
+            vec!["a2", "a1"]
+        );
+
+        let (filtered, rev3) = cache.entries(&app, "beta");
+        assert!(!Rc::ptr_eq(&first, &filtered));
+        assert_ne!(rev2, rev3);
+        assert_eq!(
+            filtered
+                .iter()
+                .map(|entry| entry.item(&app).id)
+                .collect::<Vec<_>>(),
+            vec!["a1"]
+        );
+
+        app.presentation
+            .settings
+            .library_sort
+            .insert(LibraryShelf::Albums, LibrarySort::RecentlyPlayed);
+        app.presentation
+            .recent_contexts
+            .push(format!("navidrome:album:{}", navidrome::encode("a1")));
+        app.recency_revision = app.recency_revision.wrapping_add(1);
+        let (recent, rev4) = cache.entries(&app, "");
+        assert_ne!(rev3, rev4);
+        assert_eq!(
+            recent
+                .iter()
+                .map(|entry| entry.item(&app).id)
+                .collect::<Vec<_>>(),
+            vec!["a1", "a2"]
+        );
+    }
 }

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 const LIMIT: usize = 24;
 const FIELD_LIMIT: usize = 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Kind {
     Album,
     Playlist,
@@ -178,6 +178,7 @@ impl App {
         if let Some(entry) = Entry::album(album)
             && self.preferences.home_history.push(entry)
         {
+            self.recency_revision = self.recency_revision.wrapping_add(1);
             self.mark_dirty();
         }
     }
@@ -203,6 +204,7 @@ impl App {
         if !entries.is_empty() {
             self.preferences.home_history.collections = entries;
             self.preferences.home_history.sanitize();
+            self.recency_revision = self.recency_revision.wrapping_add(1);
             self.mark_dirty();
         }
     }
@@ -223,6 +225,7 @@ impl App {
         if let Some(entry) = Entry::new(Kind::Playlist, &id, name, "", cover_art.as_deref())
             && self.preferences.home_history.push(entry)
         {
+            self.recency_revision = self.recency_revision.wrapping_add(1);
             self.mark_dirty();
         }
     }
