@@ -85,6 +85,57 @@ pub(crate) struct ItemMenu {
     pub at: Option<[f32; 2]>,
 }
 
+pub(crate) struct ItemMenuMeta {
+    pub album_id: Option<String>,
+    pub artist_id: Option<String>,
+    pub can_queue: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct AlbumCoverIndex {
+    session: u64,
+    revision: u64,
+    len: usize,
+    ptr: usize,
+    map: HashMap<String, usize>,
+}
+
+impl AlbumCoverIndex {
+    pub(crate) fn clear(&mut self) {
+        self.map.clear();
+        self.len = 0;
+        self.ptr = 0;
+        self.revision = 0;
+    }
+
+    pub(crate) fn cover_index(&mut self, app: &App, album_id: &str) -> Option<usize> {
+        let ptr = app.albums.as_ptr() as usize;
+        if self.session != app.session
+            || self.revision != app.albums_revision
+            || self.len != app.albums.len()
+            || self.ptr != ptr
+        {
+            self.session = app.session;
+            self.revision = app.albums_revision;
+            self.len = app.albums.len();
+            self.ptr = ptr;
+            self.map.clear();
+            self.map.reserve(app.albums.len());
+            for (index, album) in app.albums.iter().enumerate() {
+                if album.cover_art.is_some() {
+                    self.map.entry(album.id.clone()).or_insert(index);
+                }
+            }
+        }
+        self.map.get(album_id).copied()
+    }
+}
+
+pub(crate) struct EqCurveCache {
+    pub(crate) key: (u32, [u32; 10], u32),
+    pub(crate) points: Vec<[f32; 2]>,
+}
+
 pub(crate) struct State {
     pub(crate) app: App,
     window: Window,
@@ -111,7 +162,10 @@ pub(crate) struct State {
     pub(crate) table: tracks::Tracks,
     pub(crate) autoscroll: autoscroll::Autoscroll,
     history_tables: HashMap<Page, tracks::Tracks>,
-    browse_table_revision: Option<(Page, u64, Option<crate::model::TableSort>)>,
+    browse_table_revision: Option<(Page, u64, usize, usize, Option<crate::model::TableSort>)>,
+    playing_row_cache: RefCell<Option<(u64, usize, Option<String>)>>,
+    pub(crate) album_covers: RefCell<AlbumCoverIndex>,
+    pub(crate) eq_curve_cache: RefCell<Option<EqCurveCache>>,
     pub(crate) offsets: HashMap<Page, Live<f32>>,
     restore_scroll: Option<f32>,
     stats_song: Option<(Page, String)>,
@@ -125,6 +179,7 @@ pub(crate) struct State {
     pub(crate) portrait_fade: RefCell<views::artist::PortraitFade>,
     pub(crate) artist_views: HashMap<Page, views::artist::Options>,
     pub(crate) favorite_menu: Option<ItemMenu>,
+    pub(crate) favorite_menu_meta: Option<ItemMenuMeta>,
     pub(crate) exclusions_page: usize,
     pub(crate) inspector: Option<inspector::Inspector>,
     pub(crate) artwork_viewer: artwork_viewer::Viewer,
@@ -175,28 +230,30 @@ impl State {
     }
     pub(crate) fn open_item_menu(&mut self, menu: ItemMenu) {
         self.app.prepare_rating(&menu.uri);
+        let meta = self.resolve_item_menu_meta(&menu);
+        self.favorite_menu_meta = Some(meta);
         self.favorite_menu = Some(menu);
     }
-    /// The loaded track named by the open item menu, when its data is known.
-    pub(crate) fn menu_song(&self) -> Option<crate::navidrome::api::Song> {
-        let uri = &self.favorite_menu.as_ref()?.uri;
-        if !uri.starts_with("navidrome:track:") {
-            return None;
+    fn resolve_item_menu_meta(&self, menu: &ItemMenu) -> ItemMenuMeta {
+        let mut album_id = None;
+        let mut artist_id = None;
+        if let Some(item) = self.app.favorite_item(&menu.uri) {
+            match item {
+                crate::navidrome::sync::Item::Song(song) => {
+                    album_id = song.album_id.filter(|id| !id.is_empty());
+                    artist_id = song.credits.ids().next().map(str::to_owned);
+                }
+                crate::navidrome::sync::Item::Album(album) => {
+                    artist_id = album.credits.ids().next().map(str::to_owned);
+                }
+                crate::navidrome::sync::Item::Artist(_) => {}
+            }
         }
-        match self.app.favorite_item(uri)? {
-            crate::navidrome::sync::Item::Song(song) => Some(song),
-            _ => None,
-        }
-    }
-    /// The loaded album named by the open item menu, when its data is known.
-    pub(crate) fn menu_album(&self) -> Option<crate::navidrome::api::Album> {
-        let uri = &self.favorite_menu.as_ref()?.uri;
-        if !uri.starts_with("navidrome:album:") {
-            return None;
-        }
-        match self.app.favorite_item(uri)? {
-            crate::navidrome::sync::Item::Album(album) => Some(album),
-            _ => None,
+        let can_queue = menu.row.is_none() && self.app.queue_item(&menu.uri, false).is_some();
+        ItemMenuMeta {
+            album_id,
+            artist_id,
+            can_queue,
         }
     }
     pub(crate) fn toggle_autoplay_exclusion(&mut self, uri: &str) {
@@ -414,6 +471,9 @@ impl State {
             autoscroll: Default::default(),
             history_tables: Default::default(),
             browse_table_revision: None,
+            playing_row_cache: RefCell::default(),
+            album_covers: RefCell::default(),
+            eq_curve_cache: RefCell::default(),
             offsets: HashMap::from([(page, Live::new(0.))]),
             restore_scroll: None,
             stats_song: None,
@@ -427,6 +487,7 @@ impl State {
             portrait_fade: Default::default(),
             artist_views: Default::default(),
             favorite_menu: None,
+            favorite_menu_meta: None,
             exclusions_page: 0,
             inspector: None,
             artwork_viewer: Default::default(),
@@ -677,23 +738,28 @@ impl State {
     pub(crate) fn sync_tracks(&mut self) {
         self.app.sync_download_page();
         let page = self.app.presentation.page();
-        let revision = (page.is_browse_songs() || matches!(page, Page::Download(_))).then(|| {
-            (
-                page.clone(),
-                if matches!(page, Page::Download(_)) {
-                    self.app.downloads.content_revision
-                } else {
-                    self.app.browse.current().map_or(0, |list| list.revision)
-                },
-                self.collection_sort(),
-            )
+        let songs = self.app.page_songs();
+        let (ptr, len) = songs.map_or((0, 0), |s| (s.as_ptr() as usize, s.len()));
+        let revision = (page.is_browse_songs()
+            || matches!(page, Page::Download(_) | Page::Album(_) | Page::Playlist(_)))
+        .then(|| {
+            let source_rev = if matches!(page, Page::Download(_)) {
+                self.app.downloads.content_revision
+            } else if page.is_browse_songs() {
+                self.app.browse.current().map_or(0, |list| list.revision)
+            } else if matches!(page, Page::Playlist(_)) {
+                self.app.playlists_revision
+            } else {
+                self.app.albums_revision
+            };
+            (page.clone(), source_rev, ptr, len, self.collection_sort())
         });
-        // Position updates do not change a paged catalogue. Avoid scanning every
-        // loaded song on each playback tick.
+        // Position updates do not change a collection or paged catalogue. Avoid
+        // scanning every loaded song on each playback tick.
         if revision.is_some() && revision == self.browse_table_revision {
             return;
         }
-        if let Some(songs) = self.app.page_songs() {
+        if let Some(songs) = songs {
             self.table.update(songs, self.collection_sort());
         }
         self.browse_table_revision = revision;
@@ -762,12 +828,23 @@ impl State {
         if let Some(key) = t.collection_rows.get(i) {
             return Some(key.clone());
         }
+        let entry_id = t.queue.current()?.id;
+        let ctx_len = t.queue.context().len();
+        let mut cache = self.playing_row_cache.borrow_mut();
+        if let Some((cached_id, cached_len, cached_key)) = cache.as_ref()
+            && *cached_id == entry_id
+            && *cached_len == ctx_len
+        {
+            return cached_key.clone();
+        }
         let song = t.song()?;
         let occurrence = t.queue.context()[..i]
             .iter()
             .filter(|s| s.id == song.id)
             .count();
-        Some(format!("song-{occurrence}:{}", song.id))
+        let key = Some(format!("song-{occurrence}:{}", song.id));
+        *cache = Some((entry_id, ctx_len, key.clone()));
+        key
     }
     pub(crate) fn dispatch(&mut self, action: Action, tx: &mut Tx) {
         self.autoscroll.cancel();
@@ -809,6 +886,8 @@ impl State {
             self.offsets.clear();
             self.history_tables.clear();
             self.browse_table_revision = None;
+            self.playing_row_cache.borrow_mut().take();
+            self.album_covers.borrow_mut().clear();
             self.artist_views.clear();
             self.table = Default::default();
             self.library_filter.clear();

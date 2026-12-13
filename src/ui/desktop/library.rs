@@ -59,59 +59,7 @@ pub(super) fn shell(v: &Paint<'_>) -> El {
         );
     }
     let page = s.app.presentation.page();
-    let content = match page {
-        Page::Home => home::page(v),
-        Page::Downloads => downloads::page(v),
-        Page::Stats => stats::page(v),
-        page if page.is_browse() => browse::page(v),
-        Page::Album(_) | Page::Playlist(_) | Page::Download(_) => songs(v),
-        Page::Playlists => playlists(v),
-        Page::Search => search(v),
-        Page::Artist(_) => collection(v),
-        Page::LikedSongs | Page::FavoriteGroup(_) => favorites(v),
-        Page::Settings => preferences::settings(v),
-        _ => albums(v, v.width - side - queue_width),
-    };
-    let mut scroller = col()
-        .key("page")
-        .grow(1.)
-        .min_h(0.)
-        .w_full()
-        .px(if matches!(page, Page::Artist(_)) {
-            0.
-        } else {
-            24.
-        })
-        .pt(match page {
-            Page::Artist(_) | Page::LikedSongs | Page::FavoriteGroup(_) => 8.,
-            Page::Search => 10.,
-            Page::Settings => 16.,
-            _ => 22.,
-        })
-        .pb(48.)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        });
-    if page.discover_root().is_some() {
-        scroller = scroller.child(discover_tabs(v).pb(20.));
-    }
-    // Rune requires virtual lists to be direct children of their scroll viewport.
-    scroller = scroller.child(content);
-    let scroll_enabled =
-        crate::autoscroll::enabled(s.app.presentation.settings.middle_click_autoscroll);
-    scroller = autoscroll::pane(scroller, Pane::Page, scroll_enabled);
     let shadow = rune::Live::new(0.);
-    if let Some(offset) = s.offsets.get(page).cloned() {
-        let opacity = shadow.clone();
-        let depth = |y: f32| (y / 24.).clamp(0., 1.);
-        opacity.set(depth(offset.get()));
-        let viewport = s.autoscroll.viewport(Pane::Page);
-        scroller = scroller.on_scroll_offset(move |pos| {
-            viewport.set(pos);
-            offset.set(pos.offset[1]);
-            opacity.set(depth(pos.offset[1]));
-        });
-    }
     let mut center = col().min_w(0.).grow(1.).h_full();
     if let Some(tint) = page_tint(v, page) {
         let strength = if matches!(page, Page::Home | Page::Search | Page::Settings) {
@@ -148,6 +96,58 @@ pub(super) fn shell(v: &Paint<'_>) -> El {
     } else if queue_page {
         center.child(queue::panel(v, false).grow(1.))
     } else {
+        let content = match page {
+            Page::Home => home::page(v),
+            Page::Downloads => downloads::page(v),
+            Page::Stats => stats::page(v),
+            page if page.is_browse() => browse::page(v),
+            Page::Album(_) | Page::Playlist(_) | Page::Download(_) => songs(v),
+            Page::Playlists => playlists(v),
+            Page::Search => search(v),
+            Page::Artist(_) => collection(v),
+            Page::LikedSongs | Page::FavoriteGroup(_) => favorites(v),
+            Page::Settings => preferences::settings(v),
+            _ => albums(v, v.width - side - queue_width),
+        };
+        let mut scroller = col()
+            .key("page")
+            .grow(1.)
+            .min_h(0.)
+            .w_full()
+            .px(if matches!(page, Page::Artist(_)) {
+                0.
+            } else {
+                24.
+            })
+            .pt(match page {
+                Page::Artist(_) | Page::LikedSongs | Page::FavoriteGroup(_) => 8.,
+                Page::Search => 10.,
+                Page::Settings => 16.,
+                _ => 22.,
+            })
+            .pb(48.)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            });
+        if page.discover_root().is_some() {
+            scroller = scroller.child(discover_tabs(v).pb(20.));
+        }
+        // Rune requires virtual lists to be direct children of their scroll viewport.
+        scroller = scroller.child(content);
+        let scroll_enabled =
+            crate::autoscroll::enabled(s.app.presentation.settings.middle_click_autoscroll);
+        scroller = autoscroll::pane(scroller, Pane::Page, scroll_enabled);
+        if let Some(offset) = s.offsets.get(page).cloned() {
+            let opacity = shadow.clone();
+            let depth = |y: f32| (y / 24.).clamp(0., 1.);
+            opacity.set(depth(offset.get()));
+            let viewport = s.autoscroll.viewport(Pane::Page);
+            scroller = scroller.on_scroll_offset(move |pos| {
+                viewport.set(pos);
+                offset.set(pos.offset[1]);
+                opacity.set(depth(pos.offset[1]));
+            });
+        }
         center.child(scroller)
     };
     let center = center.child(
@@ -325,8 +325,8 @@ pub(super) fn shell(v: &Paint<'_>) -> El {
                 },
             ));
         }
-        if let Some(song) = s.menu_song() {
-            if let Some(id) = song.album_id.as_deref().filter(|id| !id.is_empty()) {
+        if let Some(meta) = &s.favorite_menu_meta {
+            if let Some(id) = &meta.album_id {
                 let page = Page::Album(navidrome::encode(id));
                 if s.app.presentation.page() != &page {
                     popup = popup.child(
@@ -341,7 +341,7 @@ pub(super) fn shell(v: &Paint<'_>) -> El {
                     );
                 }
             }
-            if let Some(id) = song.credits.ids().next() {
+            if let Some(id) = &meta.artist_id {
                 let page = Page::Artist(navidrome::encode(id));
                 if s.app.presentation.page() != &page {
                     popup = popup.child(
@@ -355,22 +355,6 @@ pub(super) fn shell(v: &Paint<'_>) -> El {
                         .key("go-to-artist"),
                     );
                 }
-            }
-        } else if let Some(album) = s.menu_album()
-            && let Some(id) = album.credits.ids().next()
-        {
-            let page = Page::Artist(navidrome::encode(id));
-            if s.app.presentation.page() != &page {
-                popup = popup.child(
-                    v.menu_item(
-                        &v.tr(mark("Go to artist")),
-                        Some(Icon::User),
-                        move |s, tx| {
-                            s.dispatch(Action::Open(page.clone()), tx);
-                        },
-                    )
-                    .key("go-to-artist"),
-                );
             }
         }
         if let Some(key) = menu.row.clone() {
@@ -403,7 +387,11 @@ pub(super) fn shell(v: &Paint<'_>) -> El {
                 .key("play-menu-row"),
             );
         }
-        if menu.row.is_none() && s.app.queue_item(&menu.uri, false).is_some() {
+        if menu.row.is_none()
+            && s.favorite_menu_meta
+                .as_ref()
+                .is_some_and(|meta| meta.can_queue)
+        {
             for next in [true, false] {
                 let uri = menu.uri.clone();
                 popup = popup.child(v.menu_item(
@@ -1481,11 +1469,8 @@ fn song_cover<'a>(s: &'a State, song: &'a Song) -> Option<&'a str> {
             .filter(|album| album.id == album_id)
             .and_then(|album| album.cover_art.as_deref())
             .or_else(|| {
-                s.app
-                    .albums
-                    .iter()
-                    .find(|album| album.id == album_id)
-                    .and_then(|album| album.cover_art.as_deref())
+                let index = s.album_covers.borrow_mut().cover_index(&s.app, album_id)?;
+                s.app.albums.get(index)?.cover_art.as_deref()
             })
     })
 }

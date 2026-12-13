@@ -215,7 +215,8 @@ pub(super) fn settings(v: &Paint<'_>) -> El {
     let p = &a.presentation;
     let settings = &p.settings;
     let q = v.s.filter.text.trim().to_lowercase();
-    let matches = |values: &[&str]| values.iter().any(|v| v.to_lowercase().contains(&q));
+    let matches =
+        |values: &[&str]| q.is_empty() || values.iter().any(|v| v.to_lowercase().contains(&q));
     let editor =
         text_input(&v.s.filter, TextStyle::new(14., 400.)).on_edit(|s: &mut State| &mut s.filter);
     let filter = v
@@ -810,14 +811,33 @@ fn eq_curve(v: &Paint<'_>) -> El {
     for hz in crate::eq::BANDS {
         shape = shape.stroke(vec![[x(hz), 12.], [x(hz), 108.]], 1., color(v.p.outline));
     }
-    let curve = eq.curve();
     let ink = if eq.on { v.p.accent } else { v.p.dim };
-    let points = (0..=240)
-        .map(|i| {
-            let t = i as f32 / 240.;
-            [10. + t * (w - 20.), y(curve.db_at(20. * 1000f32.powf(t)))]
-        })
-        .collect::<Vec<_>>();
+    let key = (
+        eq.preamp_db.to_bits(),
+        eq.bands_db.map(f32::to_bits),
+        w.to_bits(),
+    );
+    let points = {
+        let mut cached = v.s.eq_curve_cache.borrow_mut();
+        if let Some(entry) = cached.as_ref()
+            && entry.key == key
+        {
+            entry.points.clone()
+        } else {
+            let curve = eq.curve();
+            let points: Vec<[f32; 2]> = (0..=240)
+                .map(|i| {
+                    let t = i as f32 / 240.;
+                    [10. + t * (w - 20.), y(curve.db_at(20. * 1000f32.powf(t)))]
+                })
+                .collect();
+            *cached = Some(crate::app::navidrome::desktop::EqCurveCache {
+                key,
+                points: points.clone(),
+            });
+            points
+        }
+    };
     let mut plot = el()
         .w(w)
         .h(120.)
