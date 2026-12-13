@@ -1,8 +1,7 @@
 //! Decode to bounded stereo PCM blocks. Output DSP belongs to the continuous source.
 
-use std::collections::VecDeque;
 use symphonia::core::{
-    audio::SampleBuffer,
+    audio::{SampleBuffer, SignalSpec},
     codecs::DecoderOptions,
     errors::Error,
     formats::{FormatOptions, SeekMode, SeekTo},
@@ -89,7 +88,10 @@ pub(super) fn decode_observed(
     }
     let mut resampler = None;
     let mut source_rate = 0;
-    let mut pending = VecDeque::new();
+    let mut sample_buf: Option<(u64, SignalSpec, SampleBuffer<f32>)> = None;
+    let mut mono_scratch: Vec<f32> = Vec::new();
+    let mut resampled_scratch: Vec<f32> = Vec::new();
+    let mut pending = Vec::with_capacity(PCM_BLOCK_SAMPLES);
     loop {
         let packet = match format.next_packet() {
             Ok(packet) => packet,
@@ -123,7 +125,14 @@ pub(super) fn decode_observed(
             source_rate = spec.rate;
             resampler = crate::resample::Resampler::new(spec.rate, RATE, 2);
         }
-        let mut buffer = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+        let capacity = decoded.capacity() as u64;
+        let buffer = match &mut sample_buf {
+            Some((cap, cached_spec, buf)) if *cap >= capacity && *cached_spec == spec => buf,
+            slot => {
+                *slot = Some((capacity, spec, SampleBuffer::<f32>::new(capacity, spec)));
+                &mut slot.as_mut().unwrap().2
+            }
+        };
         buffer.copy_interleaved_ref(decoded);
         let start = time_base
             .map(|base| base.calc_time(packet.ts()))
@@ -134,30 +143,43 @@ pub(super) fn decode_observed(
         } else {
             0
         };
-        let mut stereo: Vec<f32> = buffer
-            .samples()
-            .chunks_exact(channels)
-            .skip(skip)
-            .flat_map(|frame| [frame[0], frame[channels - 1]])
-            .collect();
-        if let Some(resampler) = &mut resampler {
-            stereo = resampler.process(&stereo);
-        }
-        if stereo.is_empty() {
-            continue;
-        }
-        pending.extend(stereo);
-        while pending.len() >= PCM_BLOCK_SAMPLES {
-            if !consume(pending.drain(..PCM_BLOCK_SAMPLES).collect()) {
-                return Ok(());
+        let raw_samples = buffer.samples();
+        let stereo_slice: &[f32] = if channels == 2 {
+            let offset = skip.saturating_mul(2).min(raw_samples.len());
+            let trimmed = &raw_samples[offset..];
+            &trimmed[..trimmed.len() - (trimmed.len() & 1)]
+        } else {
+            mono_scratch.clear();
+            let offset = skip.min(raw_samples.len());
+            mono_scratch.reserve((raw_samples.len() - offset) * 2);
+            for &sample in &raw_samples[offset..] {
+                mono_scratch.push(sample);
+                mono_scratch.push(sample);
+            }
+            &mono_scratch
+        };
+        let pcm: &[f32] = if let Some(resampler) = &mut resampler {
+            resampler.process_into(stereo_slice, &mut resampled_scratch);
+            &resampled_scratch
+        } else {
+            stereo_slice
+        };
+        let mut rest = pcm;
+        while !rest.is_empty() {
+            let need = PCM_BLOCK_SAMPLES - pending.len();
+            let take = need.min(rest.len());
+            pending.extend_from_slice(&rest[..take]);
+            rest = &rest[take..];
+            if pending.len() == PCM_BLOCK_SAMPLES {
+                let block = std::mem::replace(&mut pending, Vec::with_capacity(PCM_BLOCK_SAMPLES));
+                if !consume(block) {
+                    return Ok(());
+                }
             }
         }
     }
-    while !pending.is_empty() {
-        let count = pending.len().min(PCM_BLOCK_SAMPLES);
-        if !consume(pending.drain(..count).collect()) {
-            break;
-        }
+    if !pending.is_empty() {
+        let _ = consume(pending);
     }
     Ok(())
 }

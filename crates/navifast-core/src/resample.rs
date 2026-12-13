@@ -52,31 +52,57 @@ impl Resampler {
     /// Converts a chunk of interleaved frames. The output is what the
     /// input so far allows; the last few frames wait for the next chunk.
     pub fn process(&mut self, samples: &[f32]) -> Vec<f32> {
+        let mut out = Vec::new();
+        self.process_into(samples, &mut out);
+        out
+    }
+
+    /// Converts a chunk of interleaved frames into a reusable output buffer.
+    pub fn process_into(&mut self, samples: &[f32], out: &mut Vec<f32>) {
+        out.clear();
         self.input.extend_from_slice(samples);
         let half = TAPS / 2;
         let frames = self.input.len() / self.channels;
         let expected = samples.len() * self.up / self.down + self.channels;
-        let mut out = Vec::with_capacity(expected);
-        while self.next + half < frames {
-            let taps = &self.taps[self.phase * TAPS..(self.phase + 1) * TAPS];
-            let start = (self.next + 1 - half) * self.channels;
-            for channel in 0..self.channels {
-                let sum: f32 = taps
-                    .iter()
-                    .enumerate()
-                    .map(|(k, tap)| self.input[start + k * self.channels + channel] * tap)
-                    .sum();
-                out.push(sum);
+        out.reserve(expected);
+        if self.channels == 2 {
+            while self.next + half < frames {
+                let taps = &self.taps[self.phase * TAPS..(self.phase + 1) * TAPS];
+                let start = (self.next + 1 - half) * 2;
+                let window = &self.input[start..start + TAPS * 2];
+                let (mut left, mut right) = (0.0f32, 0.0f32);
+                let (pairs, _) = window.as_chunks::<2>();
+                for (&tap, &[l, r]) in taps.iter().zip(pairs) {
+                    left += l * tap;
+                    right += r * tap;
+                }
+                out.push(left);
+                out.push(right);
+                let position = self.phase + self.down;
+                self.next += position / self.up;
+                self.phase = position % self.up;
             }
-            let position = self.phase + self.down;
-            self.next += position / self.up;
-            self.phase = position % self.up;
+        } else {
+            while self.next + half < frames {
+                let taps = &self.taps[self.phase * TAPS..(self.phase + 1) * TAPS];
+                let start = (self.next + 1 - half) * self.channels;
+                for channel in 0..self.channels {
+                    let sum: f32 = taps
+                        .iter()
+                        .enumerate()
+                        .map(|(k, tap)| self.input[start + k * self.channels + channel] * tap)
+                        .sum();
+                    out.push(sum);
+                }
+                let position = self.phase + self.down;
+                self.next += position / self.up;
+                self.phase = position % self.up;
+            }
         }
         // Keep only the frames the next output still reaches back to.
         let keep_from = (self.next + 1 - half).min(frames);
         self.input.drain(..keep_from * self.channels);
         self.next -= keep_from;
-        out
     }
 }
 
