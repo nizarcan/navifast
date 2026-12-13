@@ -166,6 +166,7 @@ pub(crate) struct State {
     playing_row_cache: RefCell<Option<(u64, usize, Option<String>)>>,
     pub(crate) album_covers: RefCell<AlbumCoverIndex>,
     pub(crate) eq_curve_cache: RefCell<Option<EqCurveCache>>,
+    pub(crate) toast_opacities: RefCell<HashMap<std::time::Instant, Live<f32>>>,
     pub(crate) offsets: HashMap<Page, Live<f32>>,
     restore_scroll: Option<f32>,
     stats_song: Option<(Page, String)>,
@@ -474,6 +475,7 @@ impl State {
             playing_row_cache: RefCell::default(),
             album_covers: RefCell::default(),
             eq_curve_cache: RefCell::default(),
+            toast_opacities: RefCell::default(),
             offsets: HashMap::from([(page, Live::new(0.))]),
             restore_scroll: None,
             stats_song: None,
@@ -1108,16 +1110,24 @@ fn poll(s: &mut State, _time: f64, tx: &mut Tx) -> bool {
     let old = toasts.len();
     toasts.retain(|t| t.created.elapsed() < crate::app::TOAST_LIFETIME);
     changed |= toasts.len() != old;
+    let mut opacities = s.toast_opacities.borrow_mut();
+    opacities.retain(|created, _| toasts.iter().any(|t| t.created == *created));
     for toast in toasts {
         let age = toast.created.elapsed();
+        let secs = age.as_secs_f32();
+        let alpha = (secs / 0.15).min((3.2 - secs) / 0.4).clamp(0., 1.);
+        opacities
+            .entry(toast.created)
+            .or_insert_with(|| Live::new(alpha))
+            .set(alpha);
         let fade_out = Duration::from_millis(2800);
         if age < Duration::from_millis(150) || age >= fade_out {
             tx.wake_after(Duration::from_millis(16));
-            changed = true;
         } else {
             tx.wake_after(fade_out - age);
         }
     }
+    drop(opacities);
     // Align widgets with a completed credential restore; sensitive entry belongs
     // only to the login form and is cleared on leaving it.
     if s.query.focused && s.app.connected && s.app.presentation.page() != &Page::Search {

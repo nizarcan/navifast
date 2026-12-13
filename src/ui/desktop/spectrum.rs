@@ -143,6 +143,9 @@ impl Compositor<State> for Spectrum {
             super::backdrop::Backdrop::draw(&mut self.backdrop, f);
             return;
         }
+        if f.rt.state.app.connected && self.backdrop.is_some() {
+            self.backdrop = None;
+        }
         let Some(index) =
             f.rt.instances
                 .iter()
@@ -243,6 +246,9 @@ impl Compositor<State> for Spectrum {
     fn animating(&self) -> bool {
         self.next_frame
             .is_some_and(|deadline| std::time::Instant::now() >= deadline)
+    }
+    fn release_gpu(&mut self) {
+        self.backdrop = None;
     }
 }
 

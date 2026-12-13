@@ -201,6 +201,12 @@ pub(super) fn shell(v: &Paint<'_>) -> El {
             };
             let age = toast.created.elapsed().as_secs_f32();
             let alpha = (age / 0.15).min((3.2 - age) / 0.4).clamp(0., 1.);
+            let opacity = s
+                .toast_opacities
+                .borrow_mut()
+                .entry(toast.created)
+                .or_insert_with(|| rune::Live::new(alpha))
+                .clone();
             notices = notices.child(
                 row()
                     .px(14.)
@@ -212,7 +218,7 @@ pub(super) fn shell(v: &Paint<'_>) -> El {
                     .fill(color(v.p.overlay))
                     .border(1., color(v.p.outline))
                     .shadow(4., 16., color(v.p.shadow))
-                    .opacity(alpha)
+                    .live_opacity(&opacity)
                     .child(v.icon(icon, 16., ink))
                     .child(label(&toast.message, 13.5, 500., v.p.text).max_w(280.)),
             );
