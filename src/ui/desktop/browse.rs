@@ -210,9 +210,12 @@ pub(super) fn page(v: &Paint<'_>) -> El {
                 band
             },
         );
-    let version = (
-        v.s.app.presentation.page(),
-        v.s.app.browse.current().map_or(0, |list| list.revision),
-    );
-    load_ahead(v, rows.virtual_rows_version(version), bands + 2, height)
+    let version = v.s.app.presentation.page();
+    load_ahead(
+        v,
+        rows.virtual_rows_version(version)
+            .virtual_rows_append_only(),
+        bands + 2,
+        height,
+    )
 }

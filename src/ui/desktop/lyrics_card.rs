@@ -171,7 +171,9 @@ pub(super) fn selection(v: &Paint<'_>) -> El {
                     )
                     .on_press(move |s: &mut State, _: &mut rune::Tx| s.select_lyric_line(index))
             },
-        );
+        )
+        .virtual_rows_version(0u8)
+        .virtual_rows_append_only();
     let mut body = col()
         .grow(1.)
         .min_h(0.)

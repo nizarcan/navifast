@@ -206,6 +206,7 @@ impl Snapshot {
             upcoming,
             history: self.history.into_iter().filter_map(restore).collect(),
             serial: self.serial,
+            revision: 1,
             shuffle: self.shuffle,
             repeat: Repeat {
                 enabled: self.repeat,

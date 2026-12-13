@@ -198,6 +198,8 @@ pub(super) fn page(v: &Paint<'_>) -> El {
                 band
             },
         )
+        .virtual_rows_version(0u8)
+        .virtual_rows_append_only()
 }
 
 fn section_heading(v: &Paint<'_>, title: &'static str) -> El {

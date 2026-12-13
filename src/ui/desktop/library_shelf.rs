@@ -261,7 +261,7 @@ pub(super) fn list(v: &Paint<'_>, width: f32) -> El {
     };
     let edge = (layout.card_width - 14.).max(1.);
     let (p, scale, zoom) = (v.p, v.scale, v.zoom);
-    let (order, _) =
+    let (order, shelf_version) =
         v.s.library_shelf
             .borrow_mut()
             .entries(app, &v.s.library_filter.text);
@@ -301,91 +301,99 @@ pub(super) fn list(v: &Paint<'_>, width: f32) -> El {
             );
         }
     }
-    list.child(col().growth(rune::GrowthSpec::default()).virtual_rows(
-        order.len().div_ceil(columns),
-        height,
-        move |s: &State, i| Cow::Owned(format!("shelf-{}", keys[i * columns].item(&s.app).key())),
-        move |s: &State, r| {
-            let v = Paint {
-                s,
-                p,
-                scale,
-                zoom,
-                width,
-                height: 0.,
-            };
-            let mut band = row().w_full().h(height);
-            for entry in order.iter().skip(r * columns).take(columns) {
-                let data = entry.item(&s.app);
-                let page = data.page();
-                let playing = if data.kind == Kind::Album {
-                    s.app.playing_playlist.is_none()
-                        && s.app
-                            .playing_album
-                            .as_ref()
-                            .is_some_and(|a| a.id == data.id)
-                } else {
-                    s.app.playing_playlist.as_deref() == Some(navidrome::encode(data.id).as_str())
-                };
-                let name = label(
-                    data.name,
-                    14.,
-                    550.,
-                    if playing { p.accent } else { p.text },
-                )
-                .truncate();
-                let by = label(
-                    data.artist.map_or_else(
-                        || v.tr(mark("Playlist")),
-                        |artist| format!("{} • {artist}", v.tr(mark("Album"))),
-                    ),
-                    12.5,
-                    400.,
-                    p.secondary,
-                )
-                .truncate();
-                let mut item = if grid {
-                    col()
-                        .w(layout.card_width)
-                        .padding(6.)
-                        .gap(3.)
-                        .child(v.cover(data.cover, CoverSize::Sleeve, edge, 6.))
-                        .child(name)
-                        .child(by)
-                } else {
-                    let mut line = row().w_full().px(8.).items_center().gap(12.);
-                    if !compact {
-                        line = line.child(v.cover(data.cover, CoverSize::Sleeve, 44., 6.));
+    list.child(
+        col()
+            .growth(rune::GrowthSpec::default())
+            .virtual_rows(
+                order.len().div_ceil(columns),
+                height,
+                move |s: &State, i| {
+                    Cow::Owned(format!("shelf-{}", keys[i * columns].item(&s.app).key()))
+                },
+                move |s: &State, r| {
+                    let v = Paint {
+                        s,
+                        p,
+                        scale,
+                        zoom,
+                        width,
+                        height: 0.,
+                    };
+                    let mut band = row().w_full().h(height);
+                    for entry in order.iter().skip(r * columns).take(columns) {
+                        let data = entry.item(&s.app);
+                        let page = data.page();
+                        let playing = if data.kind == Kind::Album {
+                            s.app.playing_playlist.is_none()
+                                && s.app
+                                    .playing_album
+                                    .as_ref()
+                                    .is_some_and(|a| a.id == data.id)
+                        } else {
+                            s.app.playing_playlist.as_deref()
+                                == Some(navidrome::encode(data.id).as_str())
+                        };
+                        let name = label(
+                            data.name,
+                            14.,
+                            550.,
+                            if playing { p.accent } else { p.text },
+                        )
+                        .truncate();
+                        let by = label(
+                            data.artist.map_or_else(
+                                || v.tr(mark("Playlist")),
+                                |artist| format!("{} • {artist}", v.tr(mark("Album"))),
+                            ),
+                            12.5,
+                            400.,
+                            p.secondary,
+                        )
+                        .truncate();
+                        let mut item = if grid {
+                            col()
+                                .w(layout.card_width)
+                                .padding(6.)
+                                .gap(3.)
+                                .child(v.cover(data.cover, CoverSize::Sleeve, edge, 6.))
+                                .child(name)
+                                .child(by)
+                        } else {
+                            let mut line = row().w_full().px(8.).items_center().gap(12.);
+                            if !compact {
+                                line = line.child(v.cover(data.cover, CoverSize::Sleeve, 44., 6.));
+                            }
+                            let mut titles = col().min_w(0.).grow(1.).gap(3.).child(name);
+                            if !compact {
+                                titles = titles.child(by);
+                            }
+                            line = line.child(titles);
+                            if playing {
+                                line = line.child(v.icon(Icon::Volume2, 16., p.accent));
+                            }
+                            line
+                        };
+                        if s.app.presentation.page() == &page {
+                            item = item.fill(color(p.surface));
+                        }
+                        band = band.child(
+                            item.key(format!("library-{}", data.key()))
+                                .h_full()
+                                .radius(6.)
+                                .role("button")
+                                .label(data.name)
+                                .focusable(true)
+                                .hover(color(p.surface_hover))
+                                .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                                    s.dispatch(Action::Open(page.clone()), tx)
+                                }),
+                        );
                     }
-                    let mut titles = col().min_w(0.).grow(1.).gap(3.).child(name);
-                    if !compact {
-                        titles = titles.child(by);
-                    }
-                    line = line.child(titles);
-                    if playing {
-                        line = line.child(v.icon(Icon::Volume2, 16., p.accent));
-                    }
-                    line
-                };
-                if s.app.presentation.page() == &page {
-                    item = item.fill(color(p.surface));
-                }
-                band = band.child(
-                    item.key(format!("library-{}", data.key()))
-                        .h_full()
-                        .radius(6.)
-                        .role("button")
-                        .label(data.name)
-                        .focusable(true)
-                        .hover(color(p.surface_hover))
-                        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-                            s.dispatch(Action::Open(page.clone()), tx)
-                        }),
-                );
-            }
-            band
-        },
-    ))
+                    band
+                },
+            )
+            .virtual_rows_version((shelf_version, columns)),
+    )
 }
 
 #[cfg(test)]

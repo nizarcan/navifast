@@ -64,11 +64,20 @@ pub struct Queue {
     upcoming: VecDeque<Entry>,
     history: VecDeque<Entry>,
     serial: Id,
+    revision: u64,
     shuffle: bool,
     repeat: Repeat,
 }
 
 impl Queue {
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub(super) fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+
     pub fn shuffled(&self) -> bool {
         self.shuffle
     }
@@ -79,6 +88,7 @@ impl Queue {
         }
         self.shuffle = shuffle;
         self.order_collection();
+        self.touch();
     }
 
     fn order_collection(&mut self) {
@@ -90,6 +100,7 @@ impl Queue {
         use rand::SeedableRng;
         self.shuffle = true;
         self.order_with(&mut rand::rngs::StdRng::seed_from_u64(7));
+        self.touch();
     }
 
     fn order_with(&mut self, rng: &mut impl rand::Rng) {
@@ -157,12 +168,16 @@ impl Queue {
         }
         let entry = self.entry(Source::Automatic(Arc::new(song)));
         self.upcoming.push_back(entry);
+        self.touch();
         true
     }
 
     pub fn clear_automatic(&mut self) -> bool {
         let count = self.automatic_len();
         self.upcoming.truncate(self.upcoming.len() - count);
+        if count > 0 {
+            self.touch();
+        }
         count > 0
     }
 
@@ -202,6 +217,7 @@ impl Queue {
             self.order_collection();
         }
         self.ensure_repeat_preview();
+        self.touch();
         true
     }
 
@@ -223,6 +239,7 @@ impl Queue {
             .collect();
         self.repeat_additions(&entries, next);
         self.insert(entries, next);
+        self.touch();
     }
 
     pub fn reserve(&mut self, id: String, name: String, next: bool) -> Id {
@@ -230,6 +247,7 @@ impl Queue {
         let token = entry.id;
         self.repeat_additions(std::slice::from_ref(&entry), next);
         self.insert([entry], next);
+        self.touch();
         token
     }
 
@@ -259,6 +277,7 @@ impl Queue {
         self.upcoming.rotate_right(at + added);
         self.repeat_resolved(token, at, added);
         self.ensure_repeat_preview();
+        self.touch();
         true
     }
 
@@ -284,6 +303,7 @@ impl Queue {
         }
         self.current = self.upcoming.pop_front();
         self.ensure_repeat_preview();
+        self.touch();
         Advance::Ready
     }
 
@@ -312,6 +332,7 @@ impl Queue {
                 self.insert([current], next);
             }
         }
+        self.touch();
         true
     }
 
@@ -329,6 +350,7 @@ impl Queue {
         }
         self.upcoming.drain(..at);
         self.repeat.preview = self.repeat.preview.min(self.upcoming.len());
+        self.touch();
         Some(self.advance())
     }
 
@@ -342,6 +364,7 @@ impl Queue {
         let entry = self.upcoming.remove(at).expect("located occurrence");
         self.repeat_removed(&entry);
         self.ensure_repeat_preview();
+        self.touch();
         true
     }
 
@@ -370,6 +393,7 @@ impl Queue {
         self.repeat_moved(at, to);
         let entry = self.upcoming.remove(at).expect("located occurrence");
         self.upcoming.insert(to, entry);
+        self.touch();
         true
     }
 
@@ -388,6 +412,7 @@ impl Queue {
             self.upcoming.retain(|e| !e.manual());
         }
         self.ensure_repeat_preview();
+        self.touch();
     }
 }
 

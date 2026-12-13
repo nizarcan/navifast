@@ -198,6 +198,11 @@ pub(super) fn page(v: &Paint<'_>) -> El {
                     .child(controls(&v, key))
             },
         )
+        .virtual_rows_version((
+            v.s.app.session,
+            v.s.app.downloads.content_revision,
+            v.s.app.downloads.order.as_ptr() as usize,
+        ))
 }
 pub(super) fn collection_heading(v: &Paint<'_>) -> El {
     let Page::Download(key) = v.s.app.presentation.page() else {

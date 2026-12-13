@@ -1178,7 +1178,8 @@ fn albums(v: &Paint<'_>, width: f32) -> El {
                 }
                 band
             },
-        );
+        )
+        .virtual_rows_version(rows);
     if !a.has_more || a.list_loading || a.error.is_some() {
         return list;
     }
@@ -1851,14 +1852,9 @@ pub(super) fn songs(v: &Paint<'_>) -> El {
                 })
         },
     );
+    let grid = grid.virtual_rows_version((v.s.app.presentation.page(), v.s.table.revision()));
     if browsing {
-        let version = (
-            v.s.app.presentation.page(),
-            v.s.app.browse.current().map_or(0, |list| list.revision),
-            v.s.collection_sort()
-                .map(|sort| (sort.column as u8, sort.ascending)),
-        );
-        browse::load_ahead(v, grid.virtual_rows_version(version), rows, h)
+        browse::load_ahead(v, grid, rows, h)
     } else {
         grid
     }
@@ -2031,6 +2027,8 @@ fn playlists(v: &Paint<'_>) -> El {
                 band
             },
         )
+        .virtual_rows_version(0u8)
+        .virtual_rows_append_only()
 }
 
 fn playlists_header(v: &Paint<'_>) -> El {
@@ -2330,7 +2328,9 @@ fn favorites(v: &Paint<'_>) -> El {
                             favorite_row(&v, kind, (r - 1) * cols, cols, count).h(240.)
                         }
                     },
-                );
+                )
+                .virtual_rows_version(kind as u8)
+                .virtual_rows_append_only();
         }
         let limit = count.min(2 * cols);
         let grid = col().gap(10.).children(

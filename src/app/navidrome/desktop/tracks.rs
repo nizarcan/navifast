@@ -11,12 +11,16 @@ pub(crate) struct Tracks {
     // occurrence key, even when two entries share the same song ID.
     inputs: Vec<(String, String, u32)>,
     rows: Vec<(usize, String)>,
+    revision: u64,
     sort: Option<TableSort>,
     pub selection: RowSelection,
     pub cursor: Option<usize>,
 }
 
 impl Tracks {
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
     pub fn source(&self, index: usize) -> usize {
         self.rows[index].0
     }
@@ -105,6 +109,7 @@ impl Tracks {
             .and_then(|i| positions.get(self.key(i)).copied());
         self.selection.rows = selected;
         self.rows = rows;
+        self.revision = self.revision.wrapping_add(1);
     }
 }
 

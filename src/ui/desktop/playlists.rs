@@ -151,7 +151,13 @@ pub(super) fn editor(v: &Paint<'_>) -> El {
                                 },
                             )
                         },
-                    );
+                    )
+                    .virtual_rows_version((
+                        v.s.app.session,
+                        v.s.app.playlists_revision,
+                        destinations.as_ptr() as usize,
+                        destinations.len(),
+                    ));
                 contents = contents.child(rows);
             }
             Loadable::Failed(error) => {

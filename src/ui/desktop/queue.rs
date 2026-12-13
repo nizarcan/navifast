@@ -119,38 +119,40 @@ pub(super) fn panel(v: &Paint<'_>, wide: bool) -> El {
     if let Some(id) = v.s.queue_selected {
         list = list.active_descendant(format!("queue-{id}"));
     }
-    list = list.virtual_rows(
-        count,
-        ROW_HEIGHT,
-        |s: &State, row| match item(s, row) {
-            Item::Manual => "queue-manual-heading".into(),
-            Item::Context => "queue-context-heading".into(),
-            Item::Automatic => "queue-automatic-heading".into(),
-            Item::Track(entry) => format!("queue-{}", entry.id).into(),
-        },
-        move |s: &State, row| {
-            let v = Paint {
-                s,
-                p,
-                scale,
-                zoom,
-                width,
-                height,
-            };
-            match item(s, row) {
-                Item::Manual => row_clear(&v),
-                Item::Context => heading(&v, mark("Next up")),
-                Item::Automatic => {
-                    if s.app.transport.queue.manual_len() == 0 {
-                        clear_heading(&v, mark("Autoplay"), "queue-clear-automatic")
-                    } else {
-                        heading(&v, mark("Autoplay"))
+    list = list
+        .virtual_rows(
+            count,
+            ROW_HEIGHT,
+            |s: &State, row| match item(s, row) {
+                Item::Manual => "queue-manual-heading".into(),
+                Item::Context => "queue-context-heading".into(),
+                Item::Automatic => "queue-automatic-heading".into(),
+                Item::Track(entry) => format!("queue-{}", entry.id).into(),
+            },
+            move |s: &State, row| {
+                let v = Paint {
+                    s,
+                    p,
+                    scale,
+                    zoom,
+                    width,
+                    height,
+                };
+                match item(s, row) {
+                    Item::Manual => row_clear(&v),
+                    Item::Context => heading(&v, mark("Next up")),
+                    Item::Automatic => {
+                        if s.app.transport.queue.manual_len() == 0 {
+                            clear_heading(&v, mark("Autoplay"), "queue-clear-automatic")
+                        } else {
+                            heading(&v, mark("Autoplay"))
+                        }
                     }
+                    Item::Track(entry) => track(&v, entry, false),
                 }
-                Item::Track(entry) => track(&v, entry, false),
-            }
-        },
-    );
+            },
+        )
+        .virtual_rows_version((v.s.app.session, queue.revision()));
     let offset = v.s.queue_offset.clone();
     let scroller = col()
         .key("queue-scroll")

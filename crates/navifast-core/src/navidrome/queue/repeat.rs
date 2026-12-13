@@ -43,6 +43,7 @@ impl Queue {
             self.discard_repeat_preview();
             self.repeat.standalone = Vec::new();
         }
+        self.touch();
     }
 
     pub(super) fn discard_repeat_preview(&mut self) {
