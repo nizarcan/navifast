@@ -94,10 +94,81 @@ impl State {
     }
     fn cached(&self) -> Catalogue {
         let mut list = self.list.clone();
-        for edit in self.edits.values().filter(|e| e.durable) {
-            if let Some(confirmed) = edit.confirmed {
-                list.show(&edit.item, confirmed);
+        let edits: Vec<_> = self
+            .edits
+            .values()
+            .filter_map(|e| {
+                e.durable
+                    .then_some(e.confirmed.map(|c| (&e.item, c)))
+                    .flatten()
+            })
+            .collect();
+        if edits.is_empty() {
+            return list;
+        }
+        let mut present_songs: HashSet<String> = list.song.iter().map(|s| s.id.clone()).collect();
+        let mut present_albums: HashSet<String> = list.album.iter().map(|a| a.id.clone()).collect();
+        let mut present_artists: HashSet<String> =
+            list.artist.iter().map(|a| a.id.clone()).collect();
+        let mut add_songs = Vec::new();
+        let mut add_albums = Vec::new();
+        let mut add_artists = Vec::new();
+        let mut remove_songs = HashSet::new();
+        let mut remove_albums = HashSet::new();
+        let mut remove_artists = HashSet::new();
+        for (item, starred) in edits {
+            if starred {
+                match item {
+                    Item::Song(s) if present_songs.insert(s.id.clone()) => {
+                        remove_songs.remove(&s.id);
+                        add_songs.push(s.clone());
+                    }
+                    Item::Album(a) if present_albums.insert(a.id.clone()) => {
+                        remove_albums.remove(&a.id);
+                        add_albums.push(a.clone());
+                    }
+                    Item::Artist(a) if present_artists.insert(a.id.clone()) => {
+                        remove_artists.remove(&a.id);
+                        add_artists.push(a.clone());
+                    }
+                    _ => {}
+                }
+            } else {
+                let (kind, id) = item.key();
+                match kind {
+                    FavoriteKind::Song if present_songs.remove(id) => {
+                        remove_songs.insert(id.to_owned());
+                    }
+                    FavoriteKind::Album if present_albums.remove(id) => {
+                        remove_albums.insert(id.to_owned());
+                    }
+                    FavoriteKind::Artist if present_artists.remove(id) => {
+                        remove_artists.insert(id.to_owned());
+                    }
+                    _ => {}
+                }
             }
+        }
+        if !remove_songs.is_empty() {
+            list.song.retain(|s| !remove_songs.contains(&s.id));
+        }
+        if !remove_albums.is_empty() {
+            list.album.retain(|a| !remove_albums.contains(&a.id));
+        }
+        if !remove_artists.is_empty() {
+            list.artist.retain(|a| !remove_artists.contains(&a.id));
+        }
+        if !add_songs.is_empty() {
+            add_songs.reverse();
+            list.song.splice(0..0, add_songs);
+        }
+        if !add_albums.is_empty() {
+            add_albums.reverse();
+            list.album.splice(0..0, add_albums);
+        }
+        if !add_artists.is_empty() {
+            add_artists.reverse();
+            list.artist.splice(0..0, add_artists);
         }
         list
     }
@@ -246,6 +317,12 @@ impl State {
         self.failures.retain(|uri, failure| {
             self.edits.contains_key(uri) || self.members.contains(uri) != failure.desired
         });
+        let mut add_songs = Vec::new();
+        let mut add_albums = Vec::new();
+        let mut add_artists = Vec::new();
+        let mut remove_songs = HashSet::new();
+        let mut remove_albums = HashSet::new();
+        let mut remove_artists = HashSet::new();
         for (uri, edit) in std::mem::take(&mut self.edits) {
             let observed = self.members.contains(&uri);
             if !edit.durable && edit.sending.is_none() && request > edit.after_request {
@@ -261,8 +338,52 @@ impl State {
                     continue;
                 }
             }
-            self.show(&uri, &edit.item, edit.desired);
+            if edit.desired != observed {
+                if edit.desired {
+                    self.members.insert(uri.clone());
+                    match &edit.item {
+                        Item::Song(s) => add_songs.push(s.clone()),
+                        Item::Album(a) => add_albums.push(a.clone()),
+                        Item::Artist(a) => add_artists.push(a.clone()),
+                    }
+                } else {
+                    self.members.remove(&uri);
+                    let (kind, id) = edit.item.key();
+                    match kind {
+                        FavoriteKind::Song => {
+                            remove_songs.insert(id.to_owned());
+                        }
+                        FavoriteKind::Album => {
+                            remove_albums.insert(id.to_owned());
+                        }
+                        FavoriteKind::Artist => {
+                            remove_artists.insert(id.to_owned());
+                        }
+                    }
+                }
+            }
             self.edits.insert(uri, edit);
+        }
+        if !remove_songs.is_empty() {
+            self.list.song.retain(|s| !remove_songs.contains(&s.id));
+        }
+        if !remove_albums.is_empty() {
+            self.list.album.retain(|a| !remove_albums.contains(&a.id));
+        }
+        if !remove_artists.is_empty() {
+            self.list.artist.retain(|a| !remove_artists.contains(&a.id));
+        }
+        if !add_songs.is_empty() {
+            add_songs.reverse();
+            self.list.song.splice(0..0, add_songs);
+        }
+        if !add_albums.is_empty() {
+            add_albums.reverse();
+            self.list.album.splice(0..0, add_albums);
+        }
+        if !add_artists.is_empty() {
+            add_artists.reverse();
+            self.list.artist.splice(0..0, add_artists);
         }
         if self
             .edits

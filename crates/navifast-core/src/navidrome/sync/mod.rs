@@ -239,18 +239,94 @@ impl Journal {
     }
     fn observe_favorites(&mut self, mut list: Catalogue) -> bool {
         let guards_before = self.favorite_guards.len();
-        // Reads queued before a successful write cannot undo its durable checkpoint.
-        self.favorite_guards.retain(|_, work| {
-            let Work::Favorite { item, starred } = work else {
-                return false;
-            };
-            if list.contains(item) == *starred {
-                false
-            } else {
-                list.show(item, *starred);
+        if !self.favorite_guards.is_empty() {
+            let mut present_songs: std::collections::HashSet<String> =
+                list.song.iter().map(|s| s.id.clone()).collect();
+            let mut present_albums: std::collections::HashSet<String> =
+                list.album.iter().map(|a| a.id.clone()).collect();
+            let mut present_artists: std::collections::HashSet<String> =
+                list.artist.iter().map(|a| a.id.clone()).collect();
+            let mut add_songs = Vec::new();
+            let mut add_albums = Vec::new();
+            let mut add_artists = Vec::new();
+            let mut remove_songs = std::collections::HashSet::new();
+            let mut remove_albums = std::collections::HashSet::new();
+            let mut remove_artists = std::collections::HashSet::new();
+            // Reads queued before a successful write cannot undo its durable checkpoint.
+            self.favorite_guards.retain(|_, work| {
+                let Work::Favorite { item, starred } = work else {
+                    return false;
+                };
+                let (kind, id) = item.key();
+                let observed = match kind {
+                    FavoriteKind::Song => present_songs.contains(id),
+                    FavoriteKind::Album => present_albums.contains(id),
+                    FavoriteKind::Artist => present_artists.contains(id),
+                };
+                if observed == *starred {
+                    return false;
+                }
+                if *starred {
+                    match &**item {
+                        Item::Song(s) => {
+                            if present_songs.insert(s.id.clone()) {
+                                remove_songs.remove(&s.id);
+                                add_songs.push(s.clone());
+                            }
+                        }
+                        Item::Album(a) => {
+                            if present_albums.insert(a.id.clone()) {
+                                remove_albums.remove(&a.id);
+                                add_albums.push(a.clone());
+                            }
+                        }
+                        Item::Artist(a) => {
+                            if present_artists.insert(a.id.clone()) {
+                                remove_artists.remove(&a.id);
+                                add_artists.push(a.clone());
+                            }
+                        }
+                    }
+                } else {
+                    match kind {
+                        FavoriteKind::Song => {
+                            present_songs.remove(id);
+                            remove_songs.insert(id.to_owned());
+                        }
+                        FavoriteKind::Album => {
+                            present_albums.remove(id);
+                            remove_albums.insert(id.to_owned());
+                        }
+                        FavoriteKind::Artist => {
+                            present_artists.remove(id);
+                            remove_artists.insert(id.to_owned());
+                        }
+                    }
+                }
                 true
+            });
+            if !remove_songs.is_empty() {
+                list.song.retain(|s| !remove_songs.contains(&s.id));
             }
-        });
+            if !remove_albums.is_empty() {
+                list.album.retain(|a| !remove_albums.contains(&a.id));
+            }
+            if !remove_artists.is_empty() {
+                list.artist.retain(|a| !remove_artists.contains(&a.id));
+            }
+            if !add_songs.is_empty() {
+                add_songs.reverse();
+                list.song.splice(0..0, add_songs);
+            }
+            if !add_albums.is_empty() {
+                add_albums.reverse();
+                list.album.splice(0..0, add_albums);
+            }
+            if !add_artists.is_empty() {
+                add_artists.reverse();
+                list.artist.splice(0..0, add_artists);
+            }
+        }
         self.favorites = Arc::new(list);
         self.favorite_guards.len() != guards_before
     }

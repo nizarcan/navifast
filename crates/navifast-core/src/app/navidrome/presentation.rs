@@ -67,9 +67,13 @@ impl App {
             .as_ref()
             .map(|album| album.song.as_slice())
             .unwrap_or(self.transport.queue.context());
+        let mut by_id = std::collections::HashMap::with_capacity(source.len());
+        for song in source {
+            by_id.entry(song.id.as_str()).or_insert(song);
+        }
         let songs: Option<Vec<_>> = ids
             .iter()
-            .map(|id| source.iter().find(|song| &song.id == id).cloned())
+            .map(|id| by_id.get(id.as_str()).copied().cloned())
             .collect();
         if let Some(songs) = songs {
             self.play_album_songs(self.album.clone(), songs, index);
