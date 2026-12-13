@@ -709,6 +709,7 @@ fn downloaded_audio_decodes_and_seeks_without_any_network_or_output_device() {
     let (requests, mut received) = tokio::sync::mpsc::unbounded_channel();
     let resolver =
         super::super::backend::StreamResolver::new(requests, available.clone(), Default::default());
+    let stream_http = super::super::stream::StreamHttp::new(ProxyConfig::Off);
     for offset in [0., 0.1, 0.5] {
         let mut next = track(1, 1);
         let details = Arc::get_mut(&mut next).unwrap();
@@ -723,7 +724,7 @@ fn downloaded_audio_decodes_and_seeks_without_any_network_or_output_device() {
         };
         decode_job(
             &job,
-            &ProxyConfig::Off,
+            &stream_http,
             &Arc::new(AtomicU64::new(1)),
             &resolver,
             &|_| {},
@@ -738,6 +739,10 @@ fn downloaded_audio_decodes_and_seeks_without_any_network_or_output_device() {
         assert!(!actual.is_empty());
         assert_eq!(actual, expected);
     }
+    assert!(
+        !stream_http.is_initialized(),
+        "local audio never builds a blocking HTTP client"
+    );
     assert!(
         received.try_recv().is_err(),
         "local audio never asks for a stream"
@@ -756,7 +761,7 @@ fn downloaded_audio_decodes_and_seeks_without_any_network_or_output_device() {
     assert!(
         decode_job(
             &job,
-            &ProxyConfig::Off,
+            &stream_http,
             &Arc::new(AtomicU64::new(1)),
             &resolver,
             &|_| {}

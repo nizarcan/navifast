@@ -20,6 +20,52 @@ const BLOCK: u64 = 256 * 1024;
 const READ_AHEAD_BLOCKS: usize = 16;
 const CANCEL_POLL: Duration = Duration::from_millis(20);
 
+#[derive(Clone)]
+pub(crate) struct StreamHttp {
+    proxy: Option<crate::settings::ProxyConfig>,
+    client: Arc<Mutex<Option<reqwest::blocking::Client>>>,
+}
+
+impl StreamHttp {
+    pub(crate) fn new(proxy: crate::settings::ProxyConfig) -> Self {
+        Self {
+            proxy: Some(proxy),
+            client: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub(crate) fn client(&self) -> io::Result<reqwest::blocking::Client> {
+        let mut slot = self.client.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(client) = slot.as_ref() {
+            return Ok(client.clone());
+        }
+        let proxy = self
+            .proxy
+            .as_ref()
+            .ok_or_else(|| io::Error::other("Streaming HTTP client is unavailable."))?;
+        let built = super::api::Client::stream_client(proxy).map_err(io::Error::other)?;
+        *slot = Some(built.clone());
+        Ok(built)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_initialized(&self) -> bool {
+        self.client
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .is_some()
+    }
+}
+
+impl From<reqwest::blocking::Client> for StreamHttp {
+    fn from(client: reqwest::blocking::Client) -> Self {
+        Self {
+            proxy: None,
+            client: Arc::new(Mutex::new(Some(client))),
+        }
+    }
+}
+
 pub struct HttpSource {
     position: u64,
     length: u64,
@@ -82,7 +128,7 @@ impl HttpSource {
         Self::open_cached(http, url, current, generation, guard, None)
     }
     pub(crate) fn open_cached(
-        http: reqwest::blocking::Client,
+        http: impl Into<StreamHttp>,
         url: reqwest::Url,
         current: Arc<AtomicU64>,
         generation: u64,
@@ -91,7 +137,7 @@ impl HttpSource {
     ) -> io::Result<Self> {
         let mut download = Download {
             url,
-            http,
+            http: http.into(),
             length: cache
                 .as_ref()
                 .and_then(super::cache::Lease::length)
@@ -197,7 +243,7 @@ fn check_generation(
 struct Download {
     cache: Option<super::cache::Lease>,
     url: reqwest::Url,
-    http: reqwest::blocking::Client,
+    http: StreamHttp,
     length: u64,
     current: Arc<AtomicU64>,
     generation: u64,
@@ -258,6 +304,7 @@ impl Download {
             .min(self.length.saturating_sub(1));
         let response = self
             .http
+            .client()?
             .get(self.url.clone())
             .header(reqwest::header::RANGE, format!("bytes={position}-{end}"))
             .send()

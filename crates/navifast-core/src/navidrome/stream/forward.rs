@@ -24,7 +24,7 @@ impl ForwardSource {
         Self::open_cached(http, url, current, generation, guard, None)
     }
     pub(crate) fn open_cached(
-        http: reqwest::blocking::Client,
+        http: impl Into<StreamHttp>,
         url: reqwest::Url,
         current: Arc<AtomicU64>,
         generation: u64,
@@ -49,6 +49,8 @@ impl ForwardSource {
             });
         }
         let response = http
+            .into()
+            .client()?
             .get(url)
             .send()
             .map_err(|e| io::Error::other(super::super::api::network_error(e)))?

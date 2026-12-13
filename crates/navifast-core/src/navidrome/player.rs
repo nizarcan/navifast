@@ -139,12 +139,13 @@ impl Player {
         let (commands, receive) = mpsc::channel();
         let current = Arc::new(AtomicU64::new(0));
         let preparation = Arc::new(Preparation::default());
+        let stream_http = super::stream::StreamHttp::new(proxy);
         // Two fixed workers: one playing occurrence and at most one candidate.
         // A slow cancelled HTTP request cannot create an unbounded worker pool.
         let jobs = std::array::from_fn(|worker| {
             let (send, work) = mpsc::channel::<DecodeJob>();
             let failures = commands.clone();
-            let proxy = proxy.clone();
+            let stream_http = stream_http.clone();
             let resolver = resolver.clone();
             let notify = notify.clone();
             let current = current.clone();
@@ -159,7 +160,7 @@ impl Player {
                             continue;
                         }
                         if let Err(message) =
-                            decode_job(&job, &proxy, &current, &resolver, &*notify)
+                            decode_job(&job, &stream_http, &current, &resolver, &*notify)
                             && job.valid(&current)
                         {
                             // A paused current occurrence is not pulling PCM.
@@ -254,7 +255,7 @@ impl DecodeJob {
 }
 fn decode_job(
     job: &DecodeJob,
-    proxy: &crate::settings::ProxyConfig,
+    stream_http: &super::stream::StreamHttp,
     current: &Arc<AtomicU64>,
     resolver: &super::backend::StreamResolver,
     notify: &dyn Fn(Event),
@@ -313,11 +314,10 @@ fn decode_job(
         );
         let cache = resolver.cached(key, !plan.ranged);
         cache_lease = cache.clone();
-        let http = Client::stream_client(proxy)?;
         if plan.ranged {
             Box::new(
                 HttpSource::open_cached(
-                    http,
+                    stream_http.clone(),
                     plan.url,
                     current.clone(),
                     job.chain,
@@ -329,7 +329,7 @@ fn decode_job(
         } else {
             Box::new(
                 super::stream::forward::ForwardSource::open_cached(
-                    http,
+                    stream_http.clone(),
                     plan.url,
                     current.clone(),
                     job.chain,
