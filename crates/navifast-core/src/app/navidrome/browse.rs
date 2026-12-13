@@ -288,6 +288,10 @@ impl App {
                 && query != Query::Artists
                 && query != Query::Albums(crate::navidrome::albums::Order::Random)
                 && length == PAGE_SIZE;
+            if !list.more && !list.seen.is_empty() {
+                list.seen.clear();
+                list.seen.shrink_to_fit();
+            }
         }
         self.browse.trim();
     }

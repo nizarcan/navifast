@@ -183,6 +183,9 @@ impl State {
                 Instant::now() + Duration::from_millis(250 << entry.attempts),
             );
         } else {
+            if self.failures.len() >= 16 && !self.failures.contains_key(uri) {
+                self.failures.pop_first();
+            }
             self.failures.entry(uri.into()).or_insert_with(|| Failure {
                 name: entry.name.clone(),
                 message: "The server has not confirmed this rating.".into(),
@@ -196,6 +199,14 @@ impl App {
     /// Resolve metadata once when opening a menu, never clone a collection per frame.
     pub fn prepare_rating(&mut self, uri: &str) {
         if !self.ratings.entries.contains_key(uri) {
+            if self.ratings.entries.len() >= 1024 {
+                self.ratings.entries.retain(|_, entry| {
+                    entry.desired.is_some()
+                        || entry.flight.is_some()
+                        || entry.durable
+                        || entry.confirmed > 0
+                });
+            }
             let Some(item) = self.favorite_item(uri) else {
                 return;
             };

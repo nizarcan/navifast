@@ -38,6 +38,7 @@ fn pixels(image: image::RgbaImage) -> Pixels {
 pub(super) struct Covers {
     items: HashMap<String, Entry>,
     failures: HashMap<String, Retry>,
+    next_retry_at: Option<Instant>,
     held: HashMap<String, Weak<()>>,
     over_budget: bool,
 }
@@ -142,29 +143,44 @@ impl Covers {
     }
 
     pub fn failed(&mut self, key: &str, now: Instant) {
+        if self.failures.len() >= 512 && !self.failures.contains_key(key) {
+            self.failures
+                .retain(|k, retry| retry.after.is_some() || self.held.contains_key(k));
+        }
         let retry = self.failures.entry(key.to_owned()).or_insert(Retry {
             attempts: 0,
             after: None,
         });
         retry.attempts = retry.attempts.saturating_add(1);
-        retry.after = Some(now + Duration::from_secs(1 << retry.attempts.min(6)));
+        let deadline = now + Duration::from_secs(1 << retry.attempts.min(6));
+        retry.after = Some(deadline);
+        self.next_retry_at = Some(
+            self.next_retry_at
+                .map_or(deadline, |other| other.min(deadline)),
+        );
     }
 
     pub fn poll_retries(&mut self, now: Instant) -> (bool, Option<Duration>) {
+        let Some(earliest) = self.next_retry_at else {
+            return (false, None);
+        };
+        if now < earliest {
+            return (false, Some(earliest - now));
+        }
         let mut ready = false;
-        let mut next = None;
+        let mut next: Option<Instant> = None;
         for retry in self.failures.values_mut() {
             if let Some(deadline) = retry.after {
                 if now >= deadline {
                     retry.after = None;
                     ready = true;
                 } else {
-                    let delay = deadline - now;
-                    next = Some(next.map_or(delay, |other: Duration| other.min(delay)));
+                    next = Some(next.map_or(deadline, |other| other.min(deadline)));
                 }
             }
         }
-        (ready, next)
+        self.next_retry_at = next;
+        (ready, next.map(|deadline| deadline - now))
     }
 
     pub fn color(&self, key: &str) -> Option<[u8; 3]> {

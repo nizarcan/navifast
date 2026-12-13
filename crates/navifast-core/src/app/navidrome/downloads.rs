@@ -339,6 +339,7 @@ impl App {
         self.apply(super::Action::Pause(true));
         self.checkpoint_session(true);
         self.session = self.session.wrapping_add(1);
+        self.requested_covers.clear();
         self.backend.send(Request::Cancel);
         self.connected = false;
         self.connecting = false;

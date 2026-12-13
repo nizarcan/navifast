@@ -556,6 +556,7 @@ impl App {
                 self.playlists_revision = self.playlists_revision.wrapping_add(1);
                 self.album = None;
                 self.requested_covers.clear();
+                self.presentation.accents.clear();
                 self.home_artist_covers.clear();
                 let generation = player::next_generation();
                 self.playing_album = None;
@@ -775,6 +776,8 @@ impl App {
     }
 
     fn set_client(&mut self, client: Client) {
+        self.requested_covers.clear();
+        self.presentation.accents.clear();
         self.home_artist_covers.clear();
         self.reset_autoplay();
         self.browse = Default::default();
@@ -1054,6 +1057,9 @@ impl App {
                     let uri = presentation::artwork_uri(session, &id, size);
                     self.requested_covers.remove(&uri);
                     if let Some(color) = cover.color {
+                        if self.presentation.accents.len() >= 1024 {
+                            self.presentation.accents.clear();
+                        }
                         let tint = self.palette.tint_from_art(color);
                         if matches!(size, CoverSize::Thumbnail | CoverSize::Detail) {
                             self.presentation.accents.entry(self.cover_uri(&id)).or_insert(tint);

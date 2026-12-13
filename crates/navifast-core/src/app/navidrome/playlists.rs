@@ -514,6 +514,30 @@ impl App {
                             }
                         }
                         state.overlays.insert(p.id.clone(), Some(p.clone()));
+                        if state.overlays.len() > 16 {
+                            let current_id = match self
+                                .presentation
+                                .history
+                                .get(self.presentation.history_index)
+                            {
+                                Some(Page::Playlist(raw)) => super::decode(raw),
+                                _ => None,
+                            };
+                            let evict: Vec<_> = state
+                                .overlays
+                                .iter()
+                                .filter(|(id, v)| {
+                                    v.is_some()
+                                        && *id != &p.id
+                                        && current_id.as_deref() != Some(id.as_str())
+                                })
+                                .map(|(id, _)| id.clone())
+                                .take(state.overlays.len().saturating_sub(16))
+                                .collect();
+                            for id in evict {
+                                state.overlays.remove(&id);
+                            }
+                        }
                         if let Some(destinations) = state.destinations.get_mut() {
                             if let Some(old) = destinations.iter_mut().find(|old| old.id == p.id) {
                                 *old = p.metadata();
@@ -580,6 +604,15 @@ impl App {
                 }
             }
             _ => return,
+        }
+        let state = &mut self.presentation.navidrome_playlists;
+        if state.jobs.len() > 32
+            && !state
+                .jobs
+                .iter()
+                .any(|j| j.pending || (!j.dismissed && j.error.is_some()))
+        {
+            state.jobs.clear();
         }
         self.apply_playlist_overlays();
         self.play_requested_playlist();
