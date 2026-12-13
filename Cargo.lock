@@ -2638,7 +2638,7 @@ dependencies = [
 
 [[package]]
 name = "navifast"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2669,7 +2669,7 @@ dependencies = [
 
 [[package]]
 name = "navifast-core"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "apple-native-keyring-store",

@@ -32,6 +32,16 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.3.0" date="2026-12-14" type="stable">
+      <description>
+        <p>Smooth continuous playback progress using Rune live bindings, plus
+        major CPU, memory, audio, network and disk performance improvements
+        across the entire client.</p>
+        <p>Reduces idle wakeups while paused, moves waveform rendering to the
+        GPU compositor, speeds up library browsing, artwork decoding, streaming,
+        downloads and sync.</p>
+      </description>
+    </release>
     <release version="0.2.3" date="2026-12-12" type="stable">
       <description>
         <p>Browse every artist in your library from Discover, see each artist's

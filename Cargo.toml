@@ -71,7 +71,7 @@ tear-pbt = { git = "https://github.com/anomalyco/tear", rev = "0ec1fd441f5b0ab79
 [package]
 name = "navifast"
 default-run = "navifast"
-version = "0.2.3"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
