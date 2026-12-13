@@ -76,6 +76,7 @@ pub struct State {
     edits: HashMap<String, Edit>,
     pub failures: BTreeMap<String, Failure>,
     pub ready: bool,
+    pub revision: u64,
     pub loading: bool,
     pub error: Option<String>,
     request: u64,
@@ -106,7 +107,10 @@ impl State {
         }
     }
     pub(super) fn hold(&mut self, item: Item, desired: bool, pending: bool) {
-        self.ready = true;
+        if !self.ready {
+            self.ready = true;
+            self.revision = self.revision.wrapping_add(1);
+        }
         self.set(item.clone(), desired);
         let edit = self.edits.get_mut(&item.uri()).unwrap();
         edit.durable = pending;
@@ -145,6 +149,7 @@ impl State {
                 Item::Artist(a) => self.list.artist.retain(|row| row.id != a.id),
             }
         }
+        self.revision = self.revision.wrapping_add(1);
     }
 
     fn set(&mut self, item: Item, desired: bool) -> bool {
@@ -228,6 +233,7 @@ impl State {
             }
         };
         self.ready = true;
+        self.revision = self.revision.wrapping_add(1);
         self.error = None;
         self.members = list
             .song

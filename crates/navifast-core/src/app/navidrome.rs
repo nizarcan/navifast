@@ -202,6 +202,30 @@ impl Transport {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct NowPlayingKey {
+    session: u64,
+    entry_id: Option<u64>,
+    paused: bool,
+    position_ms: u64,
+    volume_pct: u32,
+    shuffled: bool,
+    repeat: crate::player::RepeatMode,
+    favorites_ready: bool,
+    favorites_revision: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MediaKey {
+    session: u64,
+    entry_id: Option<u64>,
+    playback: crate::player::Playback,
+    position_sec: u32,
+    volume_bits: u32,
+    shuffled: bool,
+    repeat: crate::player::RepeatMode,
+}
+
 pub struct App {
     pub presentation: Box<super::App>,
     pub pending_play: Option<(String, usize)>,
@@ -257,7 +281,9 @@ pub struct App {
     proxy: crate::settings::ProxyConfig,
     commands: Option<Arc<Mutex<Vec<crate::single_instance::ControlCommand>>>>,
     now_slot: Option<Arc<Mutex<String>>>,
+    last_now_playing: Option<NowPlayingKey>,
     media: Option<crate::media_controls::MediaService>,
+    last_media: Option<MediaKey>,
     pub demo: bool,
     _instance: Option<crate::single_instance::Guard>,
 }
@@ -433,7 +459,9 @@ impl App {
             proxy,
             commands: instance.as_ref().map(|guard| guard.commands()),
             now_slot: instance.as_ref().map(|guard| guard.now_playing_slot()),
+            last_now_playing: None,
             media,
+            last_media: None,
             demo,
             _instance: instance,
         }
@@ -1251,50 +1279,80 @@ impl App {
 
     fn sync_media(&mut self) {
         let song = self.transport.song();
+        let entry_id = self.transport.queue.current().map(|entry| entry.id);
+        let position_ms = (self.transport.position * 1000.0) as u64;
         if let Some(slot) = &self.now_slot {
-            // The art field stays empty: a cover URL would carry the
-            // account's request token, and this snapshot is readable by any
-            // local process.
-            let value = if let Some(song) = song {
-                let saved = self
-                    .presentation
-                    .navidrome_favorites
-                    .contains(&crate::navidrome::api::FavoriteKind::Song.uri(&song.id))
-                    .unwrap_or(false);
-                format!(
-                    "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t\t{saved}",
-                    if self.transport.paused {
-                        "paused"
-                    } else {
-                        "playing"
-                    },
-                    song.title.replace(['\t', '\n'], " "),
-                    song.artist.replace(['\t', '\n'], " "),
-                    song.album.replace(['\t', '\n'], " "),
-                    (self.transport.position * 1000.0) as u64,
-                    (song.duration * 1000.0) as u64,
-                    (self.preferences.volume * 100.0) as u32,
-                    self.transport.queue.shuffled(),
-                    self.transport.repeat.api_name()
-                )
-            } else {
-                "stopped".into()
+            let key = NowPlayingKey {
+                session: self.session,
+                entry_id,
+                paused: self.transport.paused,
+                position_ms,
+                volume_pct: (self.preferences.volume * 100.0) as u32,
+                shuffled: self.transport.queue.shuffled(),
+                repeat: self.transport.repeat,
+                favorites_ready: self.presentation.navidrome_favorites.ready,
+                favorites_revision: self.presentation.navidrome_favorites.revision,
             };
-            *slot.lock().unwrap_or_else(|p| p.into_inner()) = value;
+            if self.last_now_playing != Some(key) {
+                self.last_now_playing = Some(key);
+                // The art field stays empty: a cover URL would carry the
+                // account's request token, and this snapshot is readable by any
+                // local process.
+                let value = if let Some(song) = song {
+                    let saved = self
+                        .presentation
+                        .navidrome_favorites
+                        .contains(&crate::navidrome::api::FavoriteKind::Song.uri(&song.id))
+                        .unwrap_or(false);
+                    format!(
+                        "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t\t{saved}",
+                        if self.transport.paused {
+                            "paused"
+                        } else {
+                            "playing"
+                        },
+                        song.title.replace(['\t', '\n'], " "),
+                        song.artist.replace(['\t', '\n'], " "),
+                        song.album.replace(['\t', '\n'], " "),
+                        position_ms,
+                        (song.duration * 1000.0) as u64,
+                        key.volume_pct,
+                        key.shuffled,
+                        self.transport.repeat.api_name()
+                    )
+                } else {
+                    "stopped".into()
+                };
+                *slot.lock().unwrap_or_else(|p| p.into_inner()) = value;
+            }
         }
         let Some(media) = &mut self.media else {
             return;
         };
+        let playback = if song.is_none() {
+            crate::player::Playback::Stopped
+        } else if self.transport.paused {
+            crate::player::Playback::Paused
+        } else if self.transport.loading {
+            crate::player::Playback::Loading
+        } else {
+            crate::player::Playback::Playing
+        };
+        let key = MediaKey {
+            session: self.session,
+            entry_id,
+            playback,
+            position_sec: (position_ms / 1000) as u32,
+            volume_bits: self.preferences.volume.to_bits(),
+            shuffled: self.transport.queue.shuffled(),
+            repeat: self.transport.repeat,
+        };
+        if self.last_media == Some(key) {
+            return;
+        }
+        self.last_media = Some(key);
         let state = crate::media::MediaState {
-            playback: if song.is_none() {
-                crate::player::Playback::Stopped
-            } else if self.transport.paused {
-                crate::player::Playback::Paused
-            } else if self.transport.loading {
-                crate::player::Playback::Loading
-            } else {
-                crate::player::Playback::Playing
-            },
+            playback,
             track: song.map(|song| crate::media::MediaTrack {
                 uri: self.transport.media_uri(self.session).unwrap_or_default(),
                 title: song.title.clone(),
@@ -1303,10 +1361,10 @@ impl App {
                 duration_ms: (song.duration * 1000.0) as u32,
                 ..Default::default()
             }),
-            position_ms: (self.transport.position * 1000.0) as u32,
+            position_ms: position_ms as u32,
             volume: f64::from(self.preferences.volume),
-            shuffle: self.transport.queue.shuffled(),
-            repeat: self.transport.repeat,
+            shuffle: key.shuffled,
+            repeat: key.repeat,
             can_control: song.is_some(),
         };
         media.update(state);

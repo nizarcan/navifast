@@ -342,6 +342,7 @@ pub struct MediaService {
     /// Where updates go, and the thread to wake for them; `None` when the
     /// controls could not be made.
     updates: Option<(Sender<Update>, u32)>,
+    last: Option<(Playback, Option<crate::media::MediaTrack>)>,
 }
 
 #[cfg(windows)]
@@ -356,7 +357,11 @@ impl MediaService {
                 None
             }
         };
-        Self { commands, updates }
+        Self {
+            commands,
+            updates,
+            last: None,
+        }
     }
 
     pub fn drain_commands(&self) -> Vec<MediaCommand> {
@@ -364,6 +369,14 @@ impl MediaService {
     }
 
     pub fn update(&mut self, state: MediaState) {
+        if self
+            .last
+            .as_ref()
+            .is_some_and(|(playback, track)| *playback == state.playback && *track == state.track)
+        {
+            return;
+        }
+        self.last = Some((state.playback, state.track.clone()));
         self.send(Update::State(state));
     }
 
