@@ -44,14 +44,21 @@ pub(crate) fn load(root: &Path, scope: &str) -> Result<Library, String> {
     if !library.valid(scope) {
         return Err("This download list is incompatible. Your audio files were kept.".into());
     }
+    let mut stems = std::collections::HashSet::with_capacity(library.tracks.len());
+    let mut record_buf = Vec::with_capacity(512);
     for (id, track) in &mut library.tracks {
-        let record = std::fs::File::open(record_path(root, id))
+        let stem = track_stem(id);
+        record_buf.clear();
+        let record = std::fs::File::open(root.join(format!("{stem}.json")))
             .ok()
-            .and_then(|f| serde_json::from_reader::<_, Status>(f.take(16 * 1024)).ok());
+            .and_then(|f| {
+                f.take(16 * 1024).read_to_end(&mut record_buf).ok()?;
+                serde_json::from_slice::<Status>(&record_buf).ok()
+            });
         track.status = match record {
             Some(Status::Ready { bytes, codec })
                 if bytes > 0
-                    && std::fs::metadata(audio_path(root, id))
+                    && std::fs::metadata(root.join(format!("{stem}.audio")))
                         .is_ok_and(|m| m.is_file() && m.len() == bytes) =>
             {
                 Status::Ready { bytes, codec }
@@ -59,8 +66,7 @@ pub(crate) fn load(root: &Path, scope: &str) -> Result<Library, String> {
             Some(status @ (Status::Failed { .. } | Status::Cancelled)) => status,
             _ => Status::Queued,
         };
-        // An interrupted transfer starts fresh; a partial is never mistaken for a local song.
-        let _ = std::fs::remove_file(partial_path(root, id));
+        stems.insert(stem);
     }
     library.reindex();
     let paused: Vec<_> = library
@@ -72,9 +78,8 @@ pub(crate) fn load(root: &Path, scope: &str) -> Result<Library, String> {
     for key in paused {
         library.pause(&key);
     }
-    // A crash after saving removal intent must not leave unowned audio forever.
-    // Never inspect or remove unrelated names, and never collect a damaged manifest.
-    let stems: BTreeSet<_> = library.tracks.keys().map(|id| track_stem(id)).collect();
+    // A crash after saving removal intent must not leave unowned audio or partial
+    // transfers behind. Clean all managed partials, unowned files, and temps in one pass.
     if let Ok(entries) = std::fs::read_dir(root) {
         for entry in entries.flatten() {
             let name = entry.file_name();
@@ -83,11 +88,10 @@ pub(crate) fn load(root: &Path, scope: &str) -> Result<Library, String> {
                 continue;
             };
             let managed = stem.len() == 64 && stem.bytes().all(|b| b.is_ascii_hexdigit());
-            let unowned = managed
-                && matches!(extension, "audio" | "json" | "partial")
-                && !stems.contains(stem);
+            let partial = managed && extension == "partial";
+            let unowned = managed && matches!(extension, "audio" | "json") && !stems.contains(stem);
             let temporary = (managed || stem == "selections") && extension.ends_with(".tmp");
-            if unowned || temporary {
+            if partial || unowned || temporary {
                 let _ = std::fs::remove_file(entry.path());
             }
         }

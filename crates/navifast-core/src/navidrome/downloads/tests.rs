@@ -377,6 +377,7 @@ async fn missing_source_invalid_audio_and_incomplete_transfers_never_publish() {
             reqwest::Client::new(),
             track(),
             fixture.root.clone(),
+            true,
             cancellation,
             progress,
             1,
@@ -460,20 +461,24 @@ async fn interrupted_transfer_restarts_queued_but_explicit_song_cancel_stays_can
     );
     until(&mut receive, |u| matches!(u, Update::Library(_))).await;
     command(&send, 2, Action::PauseSong(track().id));
-    until(
-        &mut receive,
-        |u| matches!(u,Update::Library(l) if l.tracks[&track().id].status==Status::Cancelled),
-    )
+    until(&mut receive, |u| {
+        matches!(
+            u,
+            Update::Track { id, status } if *id == track().id && *status == Status::Cancelled
+        )
+    })
     .await;
     assert_eq!(
         storage::load(&root, &client.scope).unwrap().tracks[&track().id].status,
         Status::Cancelled
     );
     command(&send, 3, Action::RetrySong(track().id));
-    until(
-        &mut receive,
-        |u| matches!(u,Update::Library(l) if l.tracks[&track().id].status==Status::Queued),
-    )
+    until(&mut receive, |u| {
+        matches!(
+            u,
+            Update::Track { id, status } if *id == track().id && *status == Status::Queued
+        )
+    })
     .await;
     assert_eq!(
         storage::load(&root, &client.scope).unwrap().tracks[&track().id].status,
@@ -514,6 +519,7 @@ async fn local_navidrome_original_download_is_verified_and_restored_offline() {
         reqwest::Client::new(),
         song.clone(),
         root.clone(),
+        true,
         cancellation,
         progress,
         1,

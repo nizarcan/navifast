@@ -704,7 +704,7 @@ fn downloaded_audio_decodes_and_seeks_without_any_network_or_output_device() {
     *available.write().unwrap() = Available {
         scope: client.scope.clone(),
         root: root.clone(),
-        songs: [(song.id.clone(), song.clone())].into(),
+        songs: [song.id.clone()].into(),
     };
     let (requests, mut received) = tokio::sync::mpsc::unbounded_channel();
     let resolver =

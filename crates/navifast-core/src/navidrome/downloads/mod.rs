@@ -96,6 +96,8 @@ pub struct Library {
     pub tracks: BTreeMap<String, Track>,
     #[serde(skip)]
     active: BTreeSet<String>,
+    #[serde(skip)]
+    queued: BTreeSet<String>,
 }
 impl Library {
     pub fn new(scope: String) -> Self {
@@ -105,6 +107,7 @@ impl Library {
             selections: BTreeMap::new(),
             tracks: BTreeMap::new(),
             active: BTreeSet::new(),
+            queued: BTreeSet::new(),
         }
     }
     pub fn valid(&self, scope: &str) -> bool {
@@ -195,6 +198,27 @@ impl Library {
             .filter(|s| !s.paused)
             .flat_map(|s| s.songs.iter().cloned())
             .collect();
+        self.queued = self
+            .active
+            .iter()
+            .filter(|id| {
+                self.tracks
+                    .get(*id)
+                    .is_some_and(|t| matches!(t.status, Status::Queued))
+            })
+            .cloned()
+            .collect();
+    }
+    pub(crate) fn set_track_status(&mut self, id: &str, status: Status) {
+        if let Some(track) = self.tracks.get_mut(id) {
+            let is_queued = matches!(status, Status::Queued);
+            track.status = status;
+            if is_queued && self.active.contains(id) {
+                self.queued.insert(id.to_owned());
+            } else {
+                self.queued.remove(id);
+            }
+        }
     }
     pub fn wanted(&self, id: &str) -> bool {
         self.active.contains(id)
@@ -212,6 +236,7 @@ impl Library {
             .collect();
         for id in cancelled {
             self.tracks.get_mut(&id).unwrap().status = Status::Cancelled;
+            self.queued.remove(&id);
         }
     }
     pub fn retry(&mut self, key: &str) -> Vec<String> {
@@ -252,10 +277,8 @@ impl Library {
         removed
     }
     pub fn next_song(&self) -> Option<&Track> {
-        self.tracks
-            .iter()
-            .find(|(id, t)| matches!(t.status, Status::Queued) && self.wanted(id))
-            .map(|(_, t)| t)
+        let id = self.queued.first()?;
+        self.tracks.get(id)
     }
     pub fn ready_songs(&self, key: &str) -> Vec<Song> {
         self.selections

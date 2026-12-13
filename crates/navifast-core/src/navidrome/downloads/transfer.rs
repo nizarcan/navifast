@@ -3,10 +3,11 @@ use super::*;
 use crate::navidrome::api::Client;
 use std::time::{Duration, Instant};
 use tokio::{
-    io::AsyncWriteExt,
+    io::{AsyncWriteExt, BufWriter},
     sync::{mpsc, watch},
 };
 const MAX_AUDIO_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+const WRITE_BUFFER_BYTES: usize = 256 * 1024;
 
 pub(super) struct Completed {
     pub bytes: u64,
@@ -14,18 +15,20 @@ pub(super) struct Completed {
 }
 pub(super) type Progress = (u64, String, u64, Option<u64>);
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn download(
     client: Client,
     http: reqwest::Client,
     song: Song,
     root: PathBuf,
+    check_permission: bool,
     mut cancel: watch::Receiver<bool>,
     progress: mpsc::Sender<Progress>,
     serial: u64,
 ) -> Result<Completed, String> {
     let partial = storage::partial_path(&root, &song.id);
     let operation = async {
-        if !cancellable(&mut cancel, client.download_allowed()).await? {
+        if check_permission && !cancellable(&mut cancel, client.download_allowed()).await? {
             return Err("Your Navidrome account does not have download permission.".into());
         }
         let mut response =
@@ -46,9 +49,10 @@ pub(super) async fn download(
         if total == 0 || total > MAX_AUDIO_BYTES {
             return Err("The audio file is empty or larger than 8 GB.".into());
         }
-        let mut file = tokio::fs::File::create(&partial).await.map_err(
+        let file = tokio::fs::File::create(&partial).await.map_err(
             |_| "Could not create the download. Check free space and folder permissions.",
         )?;
+        let mut writer = BufWriter::with_capacity(WRITE_BUFFER_BYTES, file);
         let mut bytes = 0u64;
         let mut last = Instant::now() - Duration::from_secs(1);
         while let Some(chunk) = cancellable(&mut cancel, async {
@@ -64,8 +68,9 @@ pub(super) async fn download(
             if bytes > total {
                 return Err("The server sent more data than the declared file length.".into());
             }
-            // reqwest chunks are streamed directly; no whole-file buffer or copy is retained.
-            file.write_all(&chunk)
+            // Buffer into 256 KiB writes so Tokio does not dispatch spawn_blocking per TLS chunk.
+            writer
+                .write_all(&chunk)
                 .await
                 .map_err(|_| "Could not write the download. Check free space and try again.")?;
             if last.elapsed() >= Duration::from_millis(250) {
@@ -76,13 +81,15 @@ pub(super) async fn download(
         if bytes != total {
             return Err("The download is incomplete. Try again.".into());
         }
-        file.flush()
+        writer
+            .flush()
             .await
             .map_err(|_| "Could not finish writing the download.")?;
-        file.sync_all()
+        writer
+            .into_inner()
+            .sync_all()
             .await
             .map_err(|_| "Could not finish writing the download.")?;
-        drop(file);
         let path = partial.clone();
         let suffix = song.suffix.clone();
         let decoded = tokio::task::spawn_blocking(move || {

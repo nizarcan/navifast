@@ -40,12 +40,12 @@ pub enum Update {
 pub(crate) struct Available {
     pub scope: String,
     pub root: PathBuf,
-    pub songs: BTreeMap<String, Song>,
+    pub songs: std::collections::HashSet<String>,
 }
 pub(crate) type Shared = Arc<RwLock<Available>>;
 pub(crate) fn local(shared: &Shared, scope: &str, id: &str) -> Option<PathBuf> {
     let available = shared.read().unwrap_or_else(|p| p.into_inner());
-    (available.scope == scope && available.songs.contains_key(id))
+    (available.scope == scope && available.songs.contains(id))
         .then(|| audio_path(&available.root, id))
 }
 type Notify = Arc<dyn Fn(u64, u64, Update) + Send + Sync>;
@@ -72,6 +72,7 @@ struct Worker {
     library: Library,
     online: bool,
     writable: bool,
+    download_allowed: bool,
     job: Option<Job>,
     available: Shared,
     notify: Notify,
@@ -185,6 +186,7 @@ impl Worker {
             library,
             online,
             writable: true,
+            download_allowed: false,
             job: None,
             available,
             notify,
@@ -207,7 +209,7 @@ impl Worker {
             .tracks
             .iter()
             .filter(|(_, t)| t.status.ready())
-            .map(|(id, t)| (id.clone(), t.song.clone()))
+            .map(|(id, _)| id.clone())
             .collect();
     }
     async fn save(&mut self) -> bool {
@@ -231,10 +233,13 @@ impl Worker {
             let _ = job.task.await;
             if let JobKind::Song(id) = job.kind
                 && self.library.wanted(&id)
-                && let Some(track) = self.library.tracks.get_mut(&id)
-                && matches!(track.status, Status::Downloading { .. })
+                && self
+                    .library
+                    .tracks
+                    .get(&id)
+                    .is_some_and(|t| matches!(t.status, Status::Downloading { .. }))
             {
-                track.status = Status::Queued;
+                self.library.set_track_status(&id, Status::Queued);
                 self.emit(Update::Track {
                     id,
                     status: Status::Queued,
@@ -245,23 +250,38 @@ impl Worker {
     async fn action(&mut self, action: Action) {
         let mut removed = Vec::new();
         let mut retried = Vec::new();
+        let mut manifest_dirty = false;
+        let mut available_dirty = false;
+        let mut track_update: Option<(String, Status)> = None;
+        let mut send_snapshot = true;
         match action {
             Action::Keep { selection, songs } => match self.library.keep(selection, songs) {
                 // Their saved cancellation must not return after a restart.
-                Ok(requeued) => retried = requeued,
+                Ok(requeued) => {
+                    retried = requeued;
+                    manifest_dirty = true;
+                }
                 Err(error) => {
                     self.emit(Update::Error(error));
                     return;
                 }
             },
-            Action::Pause(key) => self.library.pause(&key),
+            Action::Pause(key) => {
+                self.library.pause(&key);
+                manifest_dirty = true;
+            }
             Action::PauseSong(id) => {
-                if let Some(track) = self.library.tracks.get_mut(&id)
-                    && !track.status.ready()
+                send_snapshot = false;
+                if self
+                    .library
+                    .tracks
+                    .get(&id)
+                    .is_some_and(|t| !t.status.ready())
                 {
-                    track.status = Status::Cancelled;
+                    self.library.set_track_status(&id, Status::Cancelled);
+                    track_update = Some((id.clone(), Status::Cancelled));
                     let root = self.root.clone();
-                    let saved = id.clone();
+                    let saved = id;
                     if let Err(error) =
                         disk(move || storage::record_failure(&root, &saved, &Status::Cancelled))
                             .await
@@ -271,17 +291,36 @@ impl Worker {
                 }
             }
             Action::RetrySong(id) => {
+                send_snapshot = false;
                 if self.library.wanted(&id)
-                    && let Some(track) = self.library.tracks.get_mut(&id)
-                    && !track.status.ready()
+                    && self
+                        .library
+                        .tracks
+                        .get(&id)
+                        .is_some_and(|t| !t.status.ready())
                 {
-                    track.status = Status::Queued;
+                    self.library.set_track_status(&id, Status::Queued);
+                    track_update = Some((id.clone(), Status::Queued));
                     retried.push(id);
                 }
             }
-            Action::Retry(key) => retried = self.library.retry(&key),
-            Action::Remove(key) => removed = self.library.remove(&key),
-            Action::Online(online) => self.online = online,
+            Action::Retry(key) => {
+                retried = self.library.retry(&key);
+                manifest_dirty = true;
+            }
+            Action::Remove(key) => {
+                removed = self.library.remove(&key);
+                manifest_dirty = true;
+                available_dirty = !removed.is_empty();
+            }
+            Action::Online(online) => {
+                self.online = online;
+                if !online {
+                    self.download_allowed = false;
+                }
+                manifest_dirty = !self.writable;
+                send_snapshot = !self.writable;
+            }
             Action::Open { .. } | Action::Close => return,
         }
         let cancel = self.job.as_ref().is_some_and(|job| {
@@ -303,7 +342,12 @@ impl Worker {
         if cancel {
             self.cancel().await;
         }
-        if self.save().await {
+        let persisted = if manifest_dirty {
+            self.save().await
+        } else {
+            self.writable
+        };
+        if persisted && (!removed.is_empty() || !retried.is_empty()) {
             let root = self.root.clone();
             if let Err(error) = disk(move || {
                 for id in removed {
@@ -319,8 +363,14 @@ impl Worker {
                 self.emit(Update::Error(error));
             }
         }
-        self.refresh_available();
-        self.snapshot();
+        if available_dirty {
+            self.refresh_available();
+        }
+        if send_snapshot {
+            self.snapshot();
+        } else if let Some((id, status)) = track_update {
+            self.emit(Update::Track { id, status });
+        }
     }
     fn start(&mut self) {
         if !self.online || !self.writable || self.job.is_some() {
@@ -363,10 +413,14 @@ impl Worker {
         let http = self.http.clone();
         let root = self.root.clone();
         let progress = self.progress.clone();
-        self.library.tracks.get_mut(&id).unwrap().status = Status::Downloading {
-            bytes: 0,
-            total: song.size,
-        };
+        let check_permission = !self.download_allowed;
+        self.library.set_track_status(
+            &id,
+            Status::Downloading {
+                bytes: 0,
+                total: song.size,
+            },
+        );
         self.emit(Update::Track {
             id: id.clone(),
             status: Status::Downloading {
@@ -375,9 +429,18 @@ impl Worker {
             },
         });
         let task = tokio::spawn(async move {
-            transfer::download(client, http, song, root, cancelled, progress, serial)
-                .await
-                .map(Outcome::Song)
+            transfer::download(
+                client,
+                http,
+                song,
+                root,
+                check_permission,
+                cancelled,
+                progress,
+                serial,
+            )
+            .await
+            .map(Outcome::Song)
         });
         self.job = Some(Job {
             serial,
@@ -430,8 +493,12 @@ impl Worker {
                     _ => Err("Could not complete the download.".into()),
                 };
                 let status = match result {
-                    Ok(status) => status,
+                    Ok(status) => {
+                        self.download_allowed = true;
+                        status
+                    }
                     Err(message) => {
+                        self.download_allowed = false;
                         let status = Status::Failed { message };
                         let root = self.root.clone();
                         let track = id.clone();
@@ -445,16 +512,13 @@ impl Worker {
                         status
                     }
                 };
-                if let Some(track) = self.library.tracks.get_mut(&id) {
-                    track.status = status.clone();
-                }
+                self.library.set_track_status(&id, status.clone());
                 if status.ready() {
-                    let song = self.library.tracks[&id].song.clone();
                     self.available
                         .write()
                         .unwrap_or_else(|p| p.into_inner())
                         .songs
-                        .insert(id.clone(), song);
+                        .insert(id.clone());
                 }
                 self.emit(Update::Track { id, status });
             }

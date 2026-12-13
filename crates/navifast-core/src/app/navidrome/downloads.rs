@@ -75,8 +75,7 @@ impl App {
             proxy: self.proxy.clone(),
         });
     }
-    fn download_command(&mut self, action: Action) {
-        self.summarize_downloads();
+    fn send_download_command(&mut self, action: Action) {
         self.downloads.revision = self.downloads.revision.wrapping_add(1);
         if !self.demo {
             self.backend.send(Request::Downloads(Command {
@@ -84,6 +83,25 @@ impl App {
                 revision: self.downloads.revision,
                 action,
             }));
+        }
+    }
+    fn download_command(&mut self, action: Action) {
+        self.summarize_downloads();
+        self.send_download_command(action);
+    }
+    fn apply_download_track_status(&mut self, id: &str, status: Status) {
+        if let Some(library) = self.downloads.library.as_mut()
+            && let Some(track) = library.tracks.get(id)
+        {
+            let old = track.status.clone();
+            library.set_track_status(id, status);
+            let new = &library.tracks[id].status;
+            self.downloads.bytes = self.downloads.bytes - old.bytes() + new.bytes();
+            for (key, occurrences) in self.downloads.owners.get(id).into_iter().flatten() {
+                if let Some(summary) = self.downloads.summaries.get_mut(key) {
+                    summary.replace(&old, new, *occurrences);
+                }
+            }
         }
     }
     pub(super) fn download_update(&mut self, session: u64, revision: u64, update: Update) {
@@ -97,21 +115,7 @@ impl App {
                 self.downloads.content_revision = self.downloads.content_revision.wrapping_add(1);
             }
             Update::Track { id, status } => {
-                if let Some(track) = self
-                    .downloads
-                    .library
-                    .as_mut()
-                    .and_then(|l| l.tracks.get_mut(&id))
-                {
-                    let old = std::mem::replace(&mut track.status, status);
-                    let new = &track.status;
-                    self.downloads.bytes = self.downloads.bytes - old.bytes() + new.bytes();
-                    for (key, occurrences) in self.downloads.owners.get(&id).into_iter().flatten() {
-                        if let Some(summary) = self.downloads.summaries.get_mut(key) {
-                            summary.replace(&old, new, *occurrences);
-                        }
-                    }
-                }
+                self.apply_download_track_status(&id, status);
                 return;
             }
             Update::Error(error) => {
@@ -265,22 +269,21 @@ impl App {
         );
     }
     pub fn download_song_control(&mut self, id: String, retry: bool) {
-        if let Some(library) = &mut self.downloads.library {
+        if let Some(library) = &self.downloads.library {
             if retry && !library.wanted(&id) {
                 return;
             }
-            if let Some(track) = library.tracks.get_mut(&id)
-                && !track.status.ready()
-            {
-                track.status = if retry {
+            if library.tracks.get(&id).is_some_and(|t| !t.status.ready()) {
+                let status = if retry {
                     Status::Queued
                 } else {
                     Status::Cancelled
                 };
+                self.apply_download_track_status(&id, status);
             }
         }
         self.downloads.error = None;
-        self.download_command(if retry {
+        self.send_download_command(if retry {
             Action::RetrySong(id)
         } else {
             Action::PauseSong(id)
