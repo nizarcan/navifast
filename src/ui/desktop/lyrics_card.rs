@@ -43,7 +43,10 @@ fn card(s: &Card, _: &mut Cx<Card>) -> El {
         .child(el().key("card-end").h(1.))
 }
 
-fn layout(card_state: Card) -> Result<(rune::Runtime<Card>, u32), String> {
+fn layout_with(
+    card_state: Card,
+    text: &mut Option<rune::text::TextSystem>,
+) -> Result<(rune::Runtime<Card>, u32), String> {
     if card_state.lines.is_empty()
         || card_state.lines.len() > crate::app::navidrome::desktop::lyrics_share::MAX_LINES
         || card_state.lines.iter().map(String::len).sum::<usize>() > 16 * 1024
@@ -52,23 +55,30 @@ fn layout(card_state: Card) -> Result<(rune::Runtime<Card>, u32), String> {
         return Err("Select fewer or shorter lines for this image.".into());
     }
     let dark = card_state.palette.dark;
+    let system = text.take().unwrap_or_else(|| {
+        rune::text::TextSystem::new(&[crate::theme::INTER], ("Inter", "monospace"))
+    });
     let mut runtime = rune::Runtime::with_text(
         card_state,
         card,
         (WIDTH, MAX_HEIGHT),
         rune::Env::new(dark, SCALE),
-        rune::text::TextSystem::new(&[crate::theme::INTER], ("Inter", "monospace")),
+        system,
     );
     runtime.frame(0.);
     runtime.settle_all();
-    let end = runtime
+    let Some(end) = runtime
         .elements()
         .into_iter()
         .find(|e| e.key.as_deref() == Some("card-end"))
-        .ok_or("Could not lay out the image. Try fewer lines.")?
-        .rect;
+        .map(|e| e.rect)
+    else {
+        *text = Some(runtime.text);
+        return Err("Could not lay out the image. Try fewer lines.".into());
+    };
     let height = (end[1] + end[3] + 32.).ceil();
     if !height.is_finite() || height > MAX_HEIGHT {
+        *text = Some(runtime.text);
         return Err("These lines need a taller image. Select fewer or shorter lines.".into());
     }
     runtime.set_viewport((WIDTH, height), SCALE);
@@ -77,42 +87,119 @@ fn layout(card_state: Card) -> Result<(rune::Runtime<Card>, u32), String> {
     Ok((runtime, (height * SCALE) as u32))
 }
 
+#[cfg(test)]
+fn layout(card_state: Card) -> Result<(rune::Runtime<Card>, u32), String> {
+    layout_with(card_state, &mut None)
+}
+
+struct RenderJob {
+    card: Card,
+    reply: std::sync::mpsc::SyncSender<Result<Rendered, String>>,
+}
+
+/// Reuses the offscreen GPU device, compiled pipelines, and parsed `TextSystem`
+/// across rapid lyric-card preview toggles, releasing them after 30s idle.
 pub(crate) fn render(card: Card) -> Result<Rendered, String> {
+    use std::sync::{Mutex, mpsc};
+    static WORKER: Mutex<Option<mpsc::Sender<RenderJob>>> = Mutex::new(None);
+    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+    let mut job = RenderJob {
+        card,
+        reply: reply_tx,
+    };
+    let mut slot = WORKER.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(tx) = slot.as_ref() {
+        match tx.send(job) {
+            Ok(()) => {
+                drop(slot);
+                return reply_rx
+                    .recv()
+                    .unwrap_or_else(|_| Err("Could not render the image. Try again.".into()));
+            }
+            Err(mpsc::SendError(unsent)) => {
+                job = unsent;
+                *slot = None;
+            }
+        }
+    }
+    let (tx, rx) = mpsc::channel::<RenderJob>();
+    let _ = tx.send(job);
+    *slot = Some(tx);
+    drop(slot);
+    let _ = std::thread::Builder::new()
+        .name("navifast-lyric-card".into())
+        .spawn(move || render_worker(rx));
+    reply_rx
+        .recv()
+        .unwrap_or_else(|_| Err("Could not render the image. Try again.".into()))
+}
+
+fn render_worker(rx: std::sync::mpsc::Receiver<RenderJob>) {
     use image::ImageEncoder;
     use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
-    let description = card.lines.join("\n");
-    let (mut rt, height) = layout(card)?;
-    let gpu = Gpu::try_new(Gpu::instance(), None)
-        .map_err(|_| "Could not render the image. Check that a graphics device is available.")?;
-    let width = (WIDTH * SCALE) as u32;
-    let target = Offscreen::new(&gpu.device, width, height);
-    let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
-    renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
-    renderer.prepare(
-        &gpu.device,
-        &gpu.queue,
-        &mut rt.text.atlas,
-        &rt.instances,
-        (width, height),
-    );
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    renderer.draw(&mut encoder, &target.view, rt.clear_color());
-    target.copy(&mut encoder);
-    renderer.submit(&gpu.queue, encoder);
-    let rgba = target.read(&gpu.device);
-    let digest = pixel_digest(&rgba);
-    let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut png)
-        .write_image(&rgba, width, height, image::ExtendedColorType::Rgba8)
-        .map_err(|_| "Could not encode the image. Try again.")?;
-    let pixels = rune::Pixels::new();
-    pixels.set(width, height, rgba);
-    Ok(Rendered {
-        png: png.into(),
-        pixels,
-        digest,
-        description,
-    })
+    use std::time::Duration;
+
+    let mut gpu_state: Option<(Gpu, Renderer)> = None;
+    let mut text_cache: Option<rune::text::TextSystem> = None;
+    while let Ok(job) = rx.recv_timeout(Duration::from_secs(30)) {
+        let description = job.card.lines.join("\n");
+        let (mut rt, height) = match layout_with(job.card, &mut text_cache) {
+            Ok(ok) => ok,
+            Err(error) => {
+                let _ = job.reply.send(Err(error));
+                continue;
+            }
+        };
+        let (gpu, renderer) = match &mut gpu_state {
+            Some(pair) => pair,
+            slot => match Gpu::try_new(Gpu::instance(), None) {
+                Ok(gpu) => {
+                    let renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+                    slot.insert((gpu, renderer))
+                }
+                Err(_) => {
+                    text_cache = Some(rt.text);
+                    let _ = job.reply.send(Err(
+                        "Could not render the image. Check that a graphics device is available."
+                            .into(),
+                    ));
+                    continue;
+                }
+            },
+        };
+        let width = (WIDTH * SCALE) as u32;
+        let target = Offscreen::new(&gpu.device, width, height);
+        renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
+        renderer.prepare(
+            &gpu.device,
+            &gpu.queue,
+            &mut rt.text.atlas,
+            &rt.instances,
+            (width, height),
+        );
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        renderer.draw(&mut encoder, &target.view, rt.clear_color());
+        target.copy(&mut encoder);
+        renderer.submit(&gpu.queue, encoder);
+        let rgba = target.read(&gpu.device);
+        text_cache = Some(rt.text);
+        let digest = pixel_digest(&rgba);
+        let mut png = Vec::new();
+        let outcome = image::codecs::png::PngEncoder::new(&mut png)
+            .write_image(&rgba, width, height, image::ExtendedColorType::Rgba8)
+            .map_err(|_| "Could not encode the image. Try again.".to_owned())
+            .map(|()| {
+                let pixels = rune::Pixels::new();
+                pixels.set(width, height, rgba);
+                Rendered {
+                    png: png.into(),
+                    pixels,
+                    digest,
+                    description,
+                }
+            });
+        let _ = job.reply.send(outcome);
+    }
 }
 
 pub(super) fn selection(v: &Paint<'_>) -> El {

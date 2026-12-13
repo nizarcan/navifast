@@ -182,9 +182,71 @@ fn native_frame(handle: &rune::WindowHandle) -> Option<(Point, WindowMode)> {
 }
 
 #[cfg(target_os = "linux")]
+struct X11Session {
+    conn: x11rb::rust_connection::RustConnection,
+    root: u32,
+    atoms: [u32; 4],
+}
+
+#[cfg(target_os = "linux")]
+impl X11Session {
+    fn connect() -> Option<Self> {
+        use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
+        let (conn, screen) = x11rb::connect(None).ok()?;
+        let root = conn.setup().roots.get(screen)?.root;
+        // Pipeline all four intern_atom requests into one round-trip.
+        let c0 = conn.intern_atom(false, b"_NET_WM_STATE").ok()?;
+        let c1 = conn.intern_atom(false, b"_NET_WM_STATE_FULLSCREEN").ok()?;
+        let c2 = conn
+            .intern_atom(false, b"_NET_WM_STATE_MAXIMIZED_VERT")
+            .ok()?;
+        let c3 = conn
+            .intern_atom(false, b"_NET_WM_STATE_MAXIMIZED_HORZ")
+            .ok()?;
+        let atoms = [
+            c0.reply().ok()?.atom,
+            c1.reply().ok()?.atom,
+            c2.reply().ok()?.atom,
+            c3.reply().ok()?.atom,
+        ];
+        Some(Self { conn, root, atoms })
+    }
+
+    fn query(&self, id: u32) -> Option<(Point, WindowMode)> {
+        use x11rb::protocol::xproto::ConnectionExt;
+        // Pipeline coordinate and WM state queries into a single round-trip.
+        let pos_cookie = self.conn.translate_coordinates(id, self.root, 0, 0).ok()?;
+        let prop_cookie = self
+            .conn
+            .get_property(
+                false,
+                id,
+                self.atoms[0],
+                x11rb::protocol::xproto::AtomEnum::ATOM,
+                0,
+                128,
+            )
+            .ok()?;
+        let position = pos_cookie.reply().ok()?;
+        let property = prop_cookie.reply().ok()?;
+        let states: Vec<_> = property.value32().into_iter().flatten().collect();
+        Some((
+            Point::new(f32::from(position.dst_x), f32::from(position.dst_y)),
+            WindowMode {
+                fullscreen: states.contains(&self.atoms[1]),
+                maximized: states.contains(&self.atoms[2]) && states.contains(&self.atoms[3]),
+            },
+        ))
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn native_frame(handle: &rune::WindowHandle) -> Option<(Point, WindowMode)> {
     use raw_window_handle::RawWindowHandle;
-    use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
+    use std::cell::RefCell;
+    thread_local! {
+        static X11: RefCell<Option<X11Session>> = const { RefCell::new(None) };
+    }
     // Wayland owns window placement. Only read desktop coordinates on X11.
     handle
         .with_raw_handle(|raw| {
@@ -193,34 +255,16 @@ fn native_frame(handle: &rune::WindowHandle) -> Option<(Point, WindowMode)> {
                 RawWindowHandle::Xcb(x) => x.window.get(),
                 _ => return None,
             };
-            let (conn, screen) = x11rb::connect(None).ok()?;
-            let root = conn.setup().roots.get(screen)?.root;
-            let position = conn
-                .translate_coordinates(id, root, 0, 0)
-                .ok()?
-                .reply()
-                .ok()?;
-            let atoms = x11_modes(&conn)?;
-            let property = conn
-                .get_property(
-                    false,
-                    id,
-                    atoms[0],
-                    x11rb::protocol::xproto::AtomEnum::ATOM,
-                    0,
-                    128,
-                )
-                .ok()?
-                .reply()
-                .ok()?;
-            let states: Vec<_> = property.value32().into_iter().flatten().collect();
-            Some((
-                Point::new(f32::from(position.dst_x), f32::from(position.dst_y)),
-                WindowMode {
-                    fullscreen: states.contains(&atoms[1]),
-                    maximized: states.contains(&atoms[2]) && states.contains(&atoms[3]),
-                },
-            ))
+            X11.with(|slot| {
+                let mut slot = slot.borrow_mut();
+                if let Some(session) = slot.as_ref()
+                    && let Some(result) = session.query(id)
+                {
+                    return Some(result);
+                }
+                *slot = X11Session::connect();
+                slot.as_ref()?.query(id)
+            })
         })
         .ok()
         .flatten()
@@ -254,18 +298,6 @@ pub(super) fn fullscreen(handle: &rune::WindowHandle) -> bool {
             .contains(objc2_app_kit::NSWindowStyleMask::FullScreen)
     })
     .unwrap_or(false)
-}
-
-#[cfg(target_os = "linux")]
-fn x11_modes(conn: &x11rb::rust_connection::RustConnection) -> Option<[u32; 4]> {
-    use x11rb::protocol::xproto::ConnectionExt;
-    let atom = |name: &[u8]| Some(conn.intern_atom(false, name).ok()?.reply().ok()?.atom);
-    Some([
-        atom(b"_NET_WM_STATE")?,
-        atom(b"_NET_WM_STATE_FULLSCREEN")?,
-        atom(b"_NET_WM_STATE_MAXIMIZED_VERT")?,
-        atom(b"_NET_WM_STATE_MAXIMIZED_HORZ")?,
-    ])
 }
 
 impl WindowMode {
